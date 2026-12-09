@@ -816,7 +816,8 @@ corpus-hash-update: $(HASH_PROBE) ## Rewrite tests/corpus/trig.hash from this bu
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(HASH_PROBE) $(CORPUS_DIR) | awk 'BEGIN{print "# FNV-1a 64 over the little-endian bytes of every result, sin cos tan atan2 exp log pow hypot sqrt floor ceil trunc round rint fabs copysign scalbn frexp ilogb, in corpus order."; print "# `hash` and `count` are over all nineteen; each `fn` line is one function alone; sqrt_portable, sqrt_hardware and ldexp are variants, outside the total, that must equal sqrt and scalbn; decimal_parse (bits, flags, bytes consumed) and decimal_shortest (sign, digits, exponent) are outside the total too."; print "# Written by `make corpus-hash-update`; checked by check-corpus-hash, testTrig, testElementary and the cross-target scripts."} $$1=="math.trig.hash"{print "hash " $$2} $$1=="math.trig.count"{print "count " $$2} $$1 ~ /^math\.[a-z0-9_]+\.hash$$/ && $$1!="math.trig.hash"{split($$1,a,"."); h[a[2]]=$$2; o[++n]=a[2]} $$1 ~ /^math\.[a-z0-9_]+\.count$$/ && $$1!="math.trig.count"{split($$1,a,"."); c[a[2]]=$$2} END{for(i=1;i<=n;i++) print "fn " o[i] " " h[o[i]] " " c[o[i]]}' > $(CORPUS_DIR)/trig.hash
 	@cat $(CORPUS_DIR)/trig.hash
 
-check-planted: check-planted-exact check-planted-decimal check-planted-remainder check-planted-extrema check-planted-logbase check-planted-exp2 check-planted-exp2f check-planted-expf check-planted-logf check-planted-log10f check-planted-hypotf check-planted-atan2f check-planted-cbrt check-planted-floatbasic check-planted-floattrig $(OBJ_DIR)/tests/test_trig.o $(OBJ_DIR)/tests/test_elementary.o $(HASH_PROBE) $(LIBOBJECTS) ## Fail unless each planted defect fails its tests and the control passes
+CHECK_PLANTED_PARTS := check-planted-exact check-planted-decimal check-planted-remainder check-planted-extrema check-planted-logbase check-planted-exp2 check-planted-exp2f check-planted-expf check-planted-logf check-planted-log10f check-planted-hypotf check-planted-atan2f check-planted-cbrt check-planted-floatbasic check-planted-floattrig
+check-planted: $(CHECK_PLANTED_PARTS) $(OBJ_DIR)/tests/test_trig.o $(OBJ_DIR)/tests/test_elementary.o $(HASH_PROBE) $(LIBOBJECTS) ## Fail unless each planted defect fails its tests and the control passes
 	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_trig.o' PLANT_PROBE_CFLAGS='$(CFLAGS) $(INCLUDE)' \
@@ -2707,3 +2708,10 @@ check-error-gamma: $(ERROR_GAMMA_PROBE)
 	@ERROR_GAMMA_CC='$(CC)' ERROR_GAMMA_FLAGS='$(LIB_CFLAGS) $(INCLUDE)' ERROR_GAMMA_LINK='$(TEST_LINK_FLAGS)' ERROR_GAMMA_CALLER='$(ERROR_GAMMA_CALLER)' ERROR_GAMMA_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' python3 tools/check-error-gamma.py --directory '$(CORPUS_DIR)' --probe '$(ERROR_GAMMA_PROBE)' --work '$(BUILD_DIR)/error-gamma-check' --controls
 check-error-gamma-oracle:
 	@python3 tools/check-error-gamma.py --directory '$(CORPUS_DIR)' --work '$(BUILD_DIR)/error-gamma-oracle' --oracle
+
+# check-planted reaches its parts as prerequisites, not as members of
+# TEST_GATES, so they do not inherit the corpus preparation ordering above.
+# Several build their own hash probe and read the corpus directory, where on a
+# fresh clone the prepared corpora (fdim.corpus, for one) are absent until the
+# preparation has run; a warm tree hides that.
+$(CHECK_PLANTED_PARTS): | prepare-corpora
