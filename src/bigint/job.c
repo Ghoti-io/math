@@ -107,7 +107,44 @@ typedef struct {
   uint64_t budget;   /* in iterations, rounded up */
 } gctx;
 
+/*
+ * Every limb, digit and character a job touches goes through LIMB, TEXT,
+ * CHARS or a span helper below.  A test build defines
+ * GMATH_BIGINT_WORK_PROBE, and then each touch is counted in
+ * gmath_bigint_probe_touched: a measure of the work done that does not come
+ * from the job's own accounting, against which that accounting is checked.
+ */
+#ifdef GMATH_BIGINT_WORK_PROBE
+extern uint64_t gmath_bigint_probe_touched;
+uint64_t gmath_bigint_probe_touched;
+static GMATH_Limb * probe_limb(GMATH_Limb * p) {
+  gmath_bigint_probe_touched++;
+  return p;
+}
+static const char * probe_text(const char * p) {
+  gmath_bigint_probe_touched++;
+  return p;
+}
+static char * probe_char(char * p) {
+  gmath_bigint_probe_touched++;
+  return p;
+}
+#define LIMB(c, s, o) (*probe_limb(&(c)->sp[(s)][(o)]))
+#define TEXT(c, i) (*probe_text(&(c)->text[(i)]))
+#define CHARS(c, i) (*probe_char(&(c)->chars[(i)]))
+#define PROBE_SPAN(n) (gmath_bigint_probe_touched += (n))
+#else
 #define LIMB(c, s, o) ((c)->sp[(s)][(o)])
+#define TEXT(c, i) ((c)->text[(i)])
+#define CHARS(c, i) ((c)->chars[(i)])
+#define PROBE_SPAN(n) ((void) 0)
+#endif
+
+/* Zero n limbs at p, n of them touched. */
+static void zero_limbs(GMATH_Limb * p, uint64_t n) {
+  memset(p, 0, (size_t) n * sizeof(GMATH_Limb));
+  PROBE_SPAN(n);
+}
 
 static uint64_t min64(uint64_t x, uint64_t y) {
   return x < y ? x : y;
@@ -218,7 +255,7 @@ static GMATH_Result unb_step(gctx * c, uint64_t * f) {
   case 0: { /* zero Z */
     uint64_t zn = xa + ya;
     uint64_t n = chunk(f[F_I], zn);
-    memset(&LIMB(c, zs, zo + f[F_I]), 0, n * sizeof(GMATH_Limb));
+    zero_limbs(&LIMB(c, zs, zo + f[F_I]), n);
     f[F_I] += n;
     c->spent += n;
     if (f[F_I] == zn) {
@@ -237,7 +274,7 @@ static GMATH_Result unb_step(gctx * c, uint64_t * f) {
     if (ya <= GMI_KT) {
       /* One quantum: the piece's product in scratch, then added to Z. */
       uint64_t tn = pa + ya;
-      memset(&LIMB(c, SS, so), 0, tn * sizeof(GMATH_Limb));
+      zero_limbs(&LIMB(c, SS, so), tn);
       schoolbook(c, f[F_XS], f[F_XO] + off, pa, f[F_YS], f[F_YO], ya, SS, so);
       uint64_t carry = 0;
       for (uint64_t i = 0; i < tn; ++i) {
@@ -315,7 +352,7 @@ static GMATH_Result kara_step(gctx * c, uint64_t * f) {
       return GMATH_OK;
     }
     if (n <= GMI_KT) {
-      memset(&LIMB(c, zs, zo), 0, 2u * n * sizeof(GMATH_Limb));
+      zero_limbs(&LIMB(c, zs, zo), 2u * n);
       schoolbook(c, xs, xo, xa, ys, yo, ya, zs, zo);
       c->spent += 2u * n + xa * ya;
       pop(c);
@@ -401,7 +438,7 @@ static GMATH_Result kara_step(gctx * c, uint64_t * f) {
   }
   case 10: { /* a zero factor: Z = 0 */
     uint64_t k = chunk(f[F_I], 2u * n);
-    memset(&LIMB(c, zs, zo + f[F_I]), 0, k * sizeof(GMATH_Limb));
+    zero_limbs(&LIMB(c, zs, zo + f[F_I]), k);
     f[F_I] += k;
     c->spent += k;
     if (f[F_I] == 2u * n) {
@@ -525,6 +562,7 @@ static bool copy_pass(gctx * c, uint64_t ss, uint64_t so, uint64_t ds, uint64_t 
   uint64_t k = chunk(i, n);
   if (k > 0) {
     memcpy(&LIMB(c, ds, dofs + i), &LIMB(c, ss, so + i), k * sizeof(GMATH_Limb));
+    PROBE_SPAN(2u * k);
   }
   c->spent += k;
   c->w[J_COPY_I] = i + k;
@@ -816,7 +854,7 @@ static GMATH_Result div_driver(gctx * c) {
     w[D_C] = 0;
     w[D_B] = 0;
     w[J_PH] = D_MS;
-    c->spent += 1u;
+    c->spent += 2u; /* five limbs read, at most three per iteration */
     return GMATH_OK;
   }
   case D_MS: { /* Knuth D4: U[j .. j + n] -= qhat * V */
@@ -1097,7 +1135,7 @@ static GMATH_Result pow_driver(gctx * c) {
   case P_SHIFT: { /* zero the result, then set bit kb */
     uint64_t n = w[J_OUTN];
     uint64_t k = chunk(w[P_I], n);
-    memset(&LIMB(c, SO, w[P_I]), 0, k * sizeof(GMATH_Limb));
+    zero_limbs(&LIMB(c, SO, w[P_I]), k);
     w[P_I] += k;
     c->spent += k;
     if (w[P_I] < n) {
@@ -1277,7 +1315,7 @@ static GMATH_Result from_driver(gctx * c) {
   switch (w[J_PH]) {
   case FD_SKIP: { /* leading zeros */
     uint64_t pos = w[FD_POS], k = chunk(pos, len), n = 0;
-    while (n < k && c->text[pos + n] == '0') {
+    while (n < k && TEXT(c, pos + n) == '0') {
       n++;
     }
     w[FD_POS] = pos + n;
@@ -1292,7 +1330,7 @@ static GMATH_Result from_driver(gctx * c) {
       return GMATH_OK;
     }
     uint64_t d = len - pos;
-    unsigned v = gmi_digit((unsigned char) c->text[pos]);
+    unsigned v = gmi_digit((unsigned char) TEXT(c, pos));
     if (v >= radix) {
       return GMATH_ERR_INVALID;
     }
@@ -1318,7 +1356,7 @@ static GMATH_Result from_driver(gctx * c) {
   }
   case FD_P2ZERO: {
     uint64_t n = w[FD_L], k = chunk(w[FD_I], n);
-    memset(&LIMB(c, SO, w[FD_I]), 0, k * sizeof(GMATH_Limb));
+    zero_limbs(&LIMB(c, SO, w[FD_I]), k);
     w[FD_I] += k;
     c->spent += k;
     if (w[FD_I] == n) {
@@ -1331,7 +1369,7 @@ static GMATH_Result from_driver(gctx * c) {
     uint64_t d = len - w[FD_POS], L = w[FD_L];
     uint64_t k = chunk(w[FD_I], d);
     for (uint64_t t = w[FD_I]; t < w[FD_I] + k; ++t) {
-      unsigned v = gmi_digit((unsigned char) c->text[len - 1u - t]);
+      unsigned v = gmi_digit((unsigned char) TEXT(c, len - 1u - t));
       if (v >= radix) {
         return GMATH_ERR_INVALID;
       }
@@ -1354,7 +1392,7 @@ static GMATH_Result from_driver(gctx * c) {
     uint64_t pos = w[FD_POS], kk = w[FD_KK];
     uint64_t cv = 0, mult = 1;
     for (uint64_t i = 0; i < kk; ++i) {
-      unsigned v = gmi_digit((unsigned char) c->text[pos + i]);
+      unsigned v = gmi_digit((unsigned char) TEXT(c, pos + i));
       if (v >= radix) {
         return GMATH_ERR_INVALID;
       }
@@ -1528,7 +1566,7 @@ static GMATH_Result to_driver(gctx * c) {
   uint64_t radix = w[TD_RADIX], an = w[J_AN];
   switch (w[J_PH]) {
   case TD_ZERO:
-    c->chars[0] = '0';
+    CHARS(c, 0) = '0';
     return to_finish(c, 1);
   case TD_P2: { /* sh bits per digit, from the least significant */
     uint64_t D = w[TD_D], sh = w[TD_W], neg = w[TD_NEG];
@@ -1540,7 +1578,7 @@ static GMATH_Result to_driver(gctx * c) {
       if (s + sh > 32u && q + 1u < an) {
         v |= (uint64_t) LIMB(c, SA, q + 1u) << (32u - s);
       }
-      c->chars[neg + D - 1u - t] = digit_chars[v & ((1u << sh) - 1u)];
+      CHARS(c, neg + D - 1u - t) = digit_chars[v & ((1u << sh) - 1u)];
     }
     w[TD_I] += k;
     c->spent += k;
@@ -1548,7 +1586,7 @@ static GMATH_Result to_driver(gctx * c) {
       return GMATH_OK;
     }
     if (neg) {
-      c->chars[0] = '-';
+      CHARS(c, 0) = '-';
     }
     return to_finish(c, D + neg);
   }
@@ -1591,7 +1629,7 @@ static GMATH_Result to_driver(gctx * c) {
       if (pos == 0) {
         return GMATH_ERR_INTERNAL;
       }
-      c->chars[--pos] = digit_chars[rem % radix];
+      CHARS(c, --pos) = digit_chars[rem % radix];
       rem /= radix;
       n++;
     } while (last ? rem != 0 : n < w[TD_K]);
@@ -1607,7 +1645,7 @@ static GMATH_Result to_driver(gctx * c) {
       if (w[TD_POS] == 0) {
         return GMATH_ERR_INTERNAL;
       }
-      c->chars[--w[TD_POS]] = '-';
+      CHARS(c, --w[TD_POS]) = '-';
     }
     w[TD_I] = 0;
     w[J_PH] = TD_MOVE;
@@ -1617,6 +1655,7 @@ static GMATH_Result to_driver(gctx * c) {
     uint64_t k = chunk(w[TD_I], len);
     if (k > 0 && pos > 0) {
       memmove(c->chars + w[TD_I], c->chars + pos + w[TD_I], (size_t) k);
+      PROBE_SPAN(2u * k);
     }
     w[TD_I] += k;
     c->spent += k;

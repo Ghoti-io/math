@@ -359,7 +359,8 @@ GMATH_API GMATH_Result gmath_int_mul_begin(GMATH_IntJob * job, GMATH_Int a, GMAT
  * must hold what the previous step left in them.
  *
  * Work is counted in bits: each inner-loop iteration over a limb costs
- * ::GMATH_LIMB_BITS.  The step does whole quanta of at most
+ * ::GMATH_LIMB_BITS, and every ::GMATH_LIMB_BITS charged touches at most three
+ * limbs or characters, so the figure measures the memory traffic.  The step does whole quanta of at most
  * ::GMATH_INT_QUANTUM_BITS and starts one only while it has spent less than
  * @p budget_bits, so `*spent_bits < budget_bits + GMATH_INT_QUANTUM_BITS`,
  * and unless the job finished, `*spent_bits >= budget_bits`.  Every step

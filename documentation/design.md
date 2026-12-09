@@ -337,8 +337,7 @@ the shared grammar (JSON forbids `+1`, `.5` and `01`) checks its own rule.
 ## Arbitrary-precision integers
 
 **Status:** built: every operation, its measure, and the jobs of multiply,
-divide, power and digits, with the corpus and limit gates below. The bounded
-work gate (`make check-planted-bigint`) is not yet built.
+divide, power and digits, with the corpus, limit and bounded-work gates below.
 
 `bigint.h`; `src/bigint/`. Integers of any size the caller allows, with the
 operations ECMAScript's BigInt needs (ECMA-262, the 2026 edition, 6.1.6.2 and
@@ -452,7 +451,10 @@ same fuel on every target. The work is done in *quanta*: a schoolbook product
 of at most 32 by 32 limbs with its zeroing and its addition, or a pass over at
 most 1,024 limbs of an addition, subtraction, copy, shift, short division or
 digit conversion. No quantum costs more than `GMATH_INT_QUANTUM_BITS`, 36,864
-bits. A step does whole quanta and starts one only while what it has spent is
+bits. Every 32 bits charged touches at most three limbs or characters (a fixed
+piece of work, such as Algorithm D's estimate of a quotient limb from five
+limbs, is charged for what it touches), so the figure reported is a measure of
+the memory traffic, and so of the time, not only a count the job keeps. A step does whole quanta and starts one only while what it has spent is
 below the budget, so
 
     budget <= spent < budget + GMATH_INT_QUANTUM_BITS   (unless the job finished)
@@ -537,10 +539,21 @@ digits from 10 up. `gmath_int_to_digits` writes lowercase digits with a leading
 * *The limit.* Every operation at `max_bits` of 2^30 and one bit past it.
 * *Bounded work.* Every job, stepped with budgets from 1 bit to many quanta,
   reports `spent` inside the bound on every step, reaches the result the
-  unlimited call reaches, and a 2^30-bit multiply is paused within the bound.
-  `make check-planted-bigint` plants defects (a quantum made longer than its
-  stated size, a step that ignores its budget) and requires the bound test to
-  fail on each.
+  unlimited call reaches, and a step of a multiply of two 2^29-bit operands is
+  within the bound. Between steps every operand and buffer is moved to a new
+  address and the old one overwritten, as a moving collector would, so a job
+  that kept a pointer would fail.
+* *A measure the job does not supply.* Built with `GMATH_BIGINT_WORK_PROBE`,
+  the library counts every limb, digit and character a job touches, and each
+  step must touch at most three per 32 bits it reports, plus 64.
+  `make check-planted-bigint` runs the bound test that way and requires it to
+  pass, then plants defects and requires it to fail on each: a quantum longer
+  than stated (a linear pass, or the schoolbook threshold), a step that ignores
+  its budget or stops short of it, and five passes whose work is
+  under-reported. Those five keep the reported figure inside the bound, and
+  each is also run without the probe, where it must pass, so it is the probe
+  that sees them. The probe found one such defect when it was built: the
+  quotient estimate was charged one iteration for five limbs read.
 
 ## Non-decimal integer text
 
