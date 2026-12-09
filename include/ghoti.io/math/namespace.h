@@ -203,6 +203,8 @@
 #define gmath_decimal_parse GHOTIIO_MATH(gmath_decimal_parse)
 #define gmath_decimal_shortest GHOTIIO_MATH(gmath_decimal_shortest)
 #define gmath_decimal_to_double GHOTIIO_MATH(gmath_decimal_to_double)
+#define gmath_radix_parse GHOTIIO_MATH(gmath_radix_parse)
+#define gmath_radix_to_double GHOTIIO_MATH(gmath_radix_to_double)
 #define gmath_exp GHOTIIO_MATH(gmath_exp)
 #define gmath_expf GHOTIIO_MATH(gmath_expf)
 #define gmath_sinf GHOTIIO_MATH(gmath_sinf)

@@ -164,6 +164,8 @@ And exact conversion between decimal and `double` (`ghoti.io/math/decimal.h`):
   overflow and underflow as flags.
 * `gmath_decimal_shortest` gives the fewest digits that read back to the same `double`, the
   nearest when there is a choice.
+* `gmath_radix_to_double` and `gmath_radix_parse` round an integer written in any radix from
+  2 to 36 (binary, octal and hexadecimal literals, `parseInt`) the same way.
 * None of them reads the locale or the rounding mode, allocates, or raises an exception, so the
   same text gives the same bits everywhere. See `documentation/design.md`, "Decimal conversion".
 

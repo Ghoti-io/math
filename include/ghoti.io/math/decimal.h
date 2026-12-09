@@ -34,6 +34,9 @@
  * exception; what IEEE 754 would signal (inexact, overflow, underflow) is
  * returned as flags instead.  The algorithms are in documentation/design.md,
  * "Decimal conversion".
+ *
+ * The same rounding is given for an integer written in any radix from 2 to 36
+ * (::gmath_radix_to_double, ::gmath_radix_parse; "Non-decimal integer text").
  */
 
 #ifndef GHOTI_IO_GMATH_DECIMAL_H
@@ -158,6 +161,65 @@ typedef struct GMATH_Decimal {
  *         NaN (how a format spells those is its own).
  */
 GMATH_API GMATH_Result gmath_decimal_shortest(double x, GMATH_Decimal * out);
+
+/**
+ * @brief Round the non-negative integer whose digits in radix @p radix are
+ * @p digits to the nearest `double`, ties to even.
+ *
+ * A digit is `0` to `9`, then `a` to `z` or `A` to `Z` for 10 to 35, and must
+ * be less than @p radix.  @p digits is @p length of them, most significant
+ * first, with no sign, prefix or separator; leading zeros are allowed, and so
+ * is any length.  This is the value of a binary, octal or hexadecimal literal,
+ * and of `parseInt` once the sign, the prefix and the radix are read: rounded
+ * correctly in every radix, not only those whose digits are whole bits.
+ *
+ * A value of 2^1024 - 2^970 or more is infinity (the tie at that value rounds
+ * to the even significand, which is 2^1024), with ::GMATH_DECIMAL_OVERFLOW and
+ * ::GMATH_DECIMAL_INEXACT; underflow cannot happen.  The cost is one pass over
+ * the digits, with arithmetic on at most 1,088 bits for any length: once the
+ * value is 2^1024 or more it can only grow, and the rest is only checked.
+ *
+ * @param digits The digits; not NUL-terminated.  May be NULL only when
+ *               @p length is 0, which is refused.
+ * @param length The number of digits, at least 1.
+ * @param radix  From 2 to 36.
+ * @param out    Receives the result, only on success.
+ * @param flags  If not NULL, receives a set of `GMATH_DECIMAL_` flags, only
+ *               on success.
+ * @return ::GMATH_OK; ::GMATH_ERR_INVALID for a NULL @p out, a zero @p length,
+ *         a NULL @p digits, a radix out of range or a character that is not a
+ *         digit of the radix (nothing is written).
+ */
+GMATH_API GMATH_Result gmath_radix_to_double(const char * digits, size_t length,
+                                             unsigned radix, double * out,
+                                             unsigned * flags);
+
+/**
+ * @brief Read the longest run of digits of radix @p radix at the start of
+ * @p text and round it as ::gmath_radix_to_double does.
+ *
+ * Only digits are read: a sign, a prefix such as `0x` and leading space are
+ * the caller's, as is any rule about what may follow.  For `parseInt` the
+ * caller reads the sign, chooses the radix and drops the prefix, then calls
+ * this on the rest and negates the result for a minus sign (which is exact).
+ *
+ * @param text     The text; not NUL-terminated.  May be NULL only when
+ *                 @p length is 0.
+ * @param length   The bytes available.
+ * @param radix    From 2 to 36.
+ * @param out      Receives the result, only on success.
+ * @param consumed If not NULL, receives the number of digits read, only on
+ *                 success.
+ * @param flags    If not NULL, receives a set of `GMATH_DECIMAL_` flags, only
+ *                 on success.
+ * @return ::GMATH_OK; ::GMATH_ERR_FORMAT when @p text does not start with a
+ *         digit of the radix; ::GMATH_ERR_INVALID for a NULL @p out, a NULL
+ *         @p text with a nonzero @p length or a radix out of range.  Nothing
+ *         is written on failure.
+ */
+GMATH_API GMATH_Result gmath_radix_parse(const char * text, size_t length,
+                                         unsigned radix, double * out,
+                                         size_t * consumed, unsigned * flags);
 
 #ifdef __cplusplus
 }

@@ -329,7 +329,8 @@ end are `4m`, `4m + 2` and `4m - 2` (or `4m - 1`) times `2^(e-2)`.
   early decisions, the rounding, the grammar, the search and the integer operations, and requires
   each to fail. Its header says what is deliberately not planted, and why.
 
-Not provided: hexadecimal floating point, the spelling of infinity and NaN, digit separators, and
+Not provided: hexadecimal floating point (an integer in any radix is, in "Non-decimal integer
+text" below), the spelling of infinity and NaN, digit separators, and
 any formatting of the digits (`1e23` against `1.0E+23` is the caller's). A format stricter than
 the shared grammar (JSON forbids `+1`, `.5` and `01`) checks its own rule.
 
@@ -543,7 +544,7 @@ digits from 10 up. `gmath_int_to_digits` writes lowercase digits with a leading
 
 ## Non-decimal integer text
 
-**Status:** design; not yet built.
+**Status:** built, with the corpus gate below.
 
 `gmath_radix_to_double` and `gmath_radix_parse` (`decimal.h`): the digits of a
 non-negative integer in radix 2 to 36, rounded to the nearest `double`, ties
@@ -560,9 +561,28 @@ Below 2^1024 the top 54 bits and a flag for any nonzero bit below them are
 rounded once, as decimal reading rounds, and a result that rounds up to 2^1024
 is infinity. Inexact and overflow come back as the `GMATH_DECIMAL_` flags;
 underflow cannot happen. Nothing reads the locale, allocates, or raises a
-floating-point exception. The reference for the tests is Python's exact
-integer-to-float conversion, which rounds correctly, over generated digit
-strings at and around every rounding boundary.
+floating-point exception.
+
+`gmath_radix_parse` reads the longest run of digits and stops at the first
+character that is not one; the sign, a prefix such as `0x` and what may follow
+are the caller's, and a minus sign is applied by negating the result, which is
+exact.
+
+### Gates
+
+* *The oracle.* `tests/corpus/radix.corpus` is written by
+  `tools/oracle/gen_corpus_radix.py`: each value is a Python integer, rounded
+  there with integer arithmetic and checked against Python's own
+  integer-to-float conversion, a second implementation. In every radix from 2
+  to 36 it holds the midpoints between adjacent doubles across the exponent
+  range, one below and one above each, ties with an odd and with an even
+  significand, the largest double and the midpoint above it (infinity),
+  midpoints near 2^1024 decided only by bit 0, leading zeros up to 3,000, and
+  random digit strings; then a 100,000-digit infinity and 100,000 leading
+  zeros. Every line is read by both functions, and the bits and flags must be
+  the reference's.
+* *Fresh sample.* `make check-radix-corpus` regenerates the committed corpus,
+  requires it byte-identical, and runs a sample drawn with a fresh seed.
 
 ## Exact binary remainder
 
