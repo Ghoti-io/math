@@ -333,6 +333,231 @@ Not provided: hexadecimal floating point, the spelling of infinity and NaN, digi
 any formatting of the digits (`1e23` against `1.0E+23` is the caller's). A format stricter than
 the shared grammar (JSON forbids `+1`, `.5` and `01`) checks its own rule.
 
+## Arbitrary-precision integers
+
+**Status:** design; not yet built.
+
+`bigint.h`; `src/bigint/`. Integers of any size the caller allows, with the
+operations ECMAScript's BigInt needs (ECMA-262, the 2026 edition, 6.1.6.2 and
+21.2): add, subtract, multiply, divide and remainder truncating toward zero,
+power, negate, shifts with floor rounding, and, or, xor and not with
+two's-complement meaning, comparison with another integer and with a `double`,
+`asIntN` and `asUintN`, digits in radix 2 to 36 in both directions, and
+conversion to and from `double`. The first caller is an engine that stores
+each integer in an object of its own garbage-collected heap, and the interface
+is shaped by what that needs. Nothing here was taken from another big-integer
+library's source; the algorithms are the textbook ones named below.
+
+### The representation: the caller's limbs
+
+* **A limb is `GMATH_Limb`, an unsigned 32-bit integer, on every target.**
+  `GMATH_LIMB_BITS` is 32. A product of two limbs fits `uint64_t`, which C17
+  has everywhere, so no target needs a 128-bit type or an assembler fallback,
+  and every target runs the same code on the same limbs. That is what makes
+  the work figures below identical on 32-bit, 64-bit and big-endian targets
+  without a conversion. The cost is speed on 64-bit hosts, where a 64-bit limb
+  would do four times the work per multiply instruction; a caller that names
+  the type rather than assuming its width can be rebuilt against a wider limb
+  without a change of its own.
+* **An integer is sign and magnitude**: `GMATH_Int` is a pointer to the
+  limbs, least significant first, a count, and a sign. It is *canonical*: the
+  most significant limb is not zero, zero has a count of 0, and zero is never
+  negative. Every operand is checked for that in constant time (the top limb
+  and the sign of zero), and a non-canonical one is refused with
+  `GMATH_ERR_INVALID`; every result is written canonical. Sign and magnitude,
+  not two's complement, because that is what the engine stores and what
+  magnitude arithmetic wants; the bitwise operations convert on the fly.
+* **The limbs are the caller's.** An operand is only read. A result is
+  written into a `GMATH_IntBuf` the caller supplies, limbs and capacity, and
+  the call writes the count and the sign into it on success. Nothing in this
+  interface returns a pointer to memory the library owns, holds a pointer past
+  the call that received it, or keeps any state between calls except in a
+  job the caller owns (below). A result buffer must not overlap an operand or
+  the scratch buffer; a call that is given overlapping buffers refuses them.
+
+### Who allocates: measure, then fill
+
+The library never allocates. Each operation has a `_size` call that reads the
+operands' counts (and, where a bound needs it, their top limbs) and returns the
+limbs the result needs and, for multiply, divide, power and digits, the limbs of
+scratch the computation needs. The caller allocates both and calls the
+operation itself. A buffer smaller than the measure is refused with
+`GMATH_ERR_INVALID` before anything is written.
+
+The reason is the heap the engine keeps its integers in. Its objects can move
+at any allocation, so an allocation made from inside a call could move the very
+operands the call is reading. With measure-then-fill the engine allocates
+between calls, where a move is harmless because it passes fresh pointers to the
+next call, and nothing moves during one, because the library calls nothing
+back. It also leaves every byte on the caller's memory meter, where its own
+limits and its own retry after a collection already apply.
+
+A measure is an upper bound, not the exact size: the exact size of a sum, a
+product or a shift is known only once it is computed, and the count written on
+success says how many limbs were used. A power's result buffer is the size of
+the limit (below) whenever the operands do not decide its size, and digits read
+from text are measured from the number of significant digits.
+
+### Two failures, two statuses
+
+* **`GMATH_ERR_LIMIT`: the result is larger than the caller allows.** Every
+  call that can grow a value takes `max_bits`, the most bits the result's
+  magnitude may have, at most `GMATH_INT_BITS_MAX` (2^32). A result with more
+  bits is refused with `GMATH_ERR_LIMIT`: by the measure, when the operands
+  alone show it (a shift left by 2^40, a power whose smallest possible result
+  is already too wide, digits too many for the limit), and otherwise by the
+  operation, once the exact size is known. An operation that refuses has
+  written no count and no sign; the limbs of its buffers are unspecified. The
+  limit is the result's size, not a buffer's: `max_bits` is the engine's
+  `bigint_bits`, and a refusal is its RangeError.
+* **An allocation failure is never this library's.** Nothing here allocates,
+  so `GMATH_ERR_OOM` is never returned; a failure to allocate what a measure
+  asked for happens in the caller, between the measure and the fill, and is
+  reported by the caller in its own terms (for the engine, an out-of-memory
+  result or a retry after a collection). The two cannot be confused because
+  they do not come from the same place.
+* **`GMATH_ERR_INVALID`** is everything that is the caller's mistake: a
+  non-canonical operand, a NULL that is required, a buffer below its measure,
+  overlapping buffers, a radix outside 2 to 36, a character that is not a
+  digit of the radix, a zero divisor, a negative exponent, a `double` that is
+  not an integer, and a job used with operands other than the ones it began
+  with. ECMAScript's RangeError for a zero divisor or a negative exponent is
+  the engine's to raise; it checks the operand first (both are a constant-time
+  test of the canonical form).
+
+### Bounded work: jobs the caller drives
+
+Multiply, divide, power and conversion to and from digits can take long enough
+that the engine must be able to pause between pieces of them and run something
+else, so each has a resumable form. A `GMATH_IntJob` is a caller-owned array of
+64-bit words that holds the whole state of one operation, and **holds no
+pointer**, so it can be copied, and can live inside a heap object that moves.
+`_begin` measures, as `_size` does, and fills in the job; `_step` is then called
+with the operands, the buffers and a budget, as many times as it takes. Each
+call passes the operands and buffers again, at whatever address they now have;
+their counts and signs must be the ones the job began with (that is checked)
+and their limbs unchanged (that is the caller's promise). A step that finishes
+writes the result and reports `done`; one that does not has written nothing
+the caller may read.
+
+**Work is counted in bits.** One unit of work is a bit of operand moved through
+an inner loop: a pass over `k` limbs costs `32 k`, and a schoolbook product of
+`x` limbs by `y` limbs costs `32 x y`. Because the limb width is the same on
+every target and the algorithms are the same, an operation's work is the same
+number everywhere, which is what lets the engine charge fuel for it and get the
+same fuel on every target. The work is done in *quanta*: a schoolbook product
+of at most 32 by 32 limbs with its zeroing and its addition, or a pass over at
+most 1,024 limbs of an addition, subtraction, copy, shift, short division or
+digit conversion. No quantum costs more than `GMATH_INT_QUANTUM_BITS`, 36,864
+bits. A step does whole quanta and starts one only while what it has spent is
+below the budget, so
+
+    budget <= spent < budget + GMATH_INT_QUANTUM_BITS   (unless the job finished)
+    spent  < budget + GMATH_INT_QUANTUM_BITS            (always)
+
+and a step with a budget of at least 1 always makes progress. That bound is the
+one the engine relies on: a 2^30-bit multiply given a budget of B bits returns
+within B + 36,864 bits of work, however large its operands. The non-resumable
+call (`gmath_int_mul` and the others) is the same job stepped with an unlimited
+budget, so there is one implementation of each algorithm, not two. Every
+operation without a resumable form is linear in its operands and does at most
+`32 * (an + bn + 2)` bits of work, where `an` and `bn` are the operands' limb
+counts.
+
+The algorithms, all written as explicit state machines over the job's words
+rather than as recursion, so that a step can stop anywhere between quanta:
+
+* *Multiply*: Karatsuba's (1962) three half-size products above 32 limbs, the
+  schoolbook product at and below. Unequal operands are cut into pieces the
+  length of the shorter one, each multiplied as an equal pair (a last, shorter
+  piece reads zeros past its end), and added at their offsets; a piece's sum
+  can carry no further than its own end, because the partial product fits
+  below it. The job's frames are its recursion stack; 32 frames hold any
+  operand below 2^32 bits.
+* *Divide*: Knuth's Algorithm D (TAOCP vol. 2, 4.3.1): the divisor normalized
+  so its top bit is set, one quotient limb estimated from the top limbs and
+  corrected at most twice, a multiply-and-subtract, and a rare add-back, each
+  pass cut into quanta; a one-limb divisor is a short division.
+* *Power*: left-to-right binary exponentiation, each square and product a
+  multiply job nested in the power job, alternating between two scratch
+  results. A magnitude never decreases along the way when the base is at least
+  2, so the first intermediate wider than `max_bits` proves the result is and
+  stops the job with `GMATH_ERR_LIMIT`. A base that is a single limb's power of
+  two is a shift. 0, 1 and -1 never multiply.
+* *Digits*: a radix that is a power of two is a bit-slicing pass in each
+  direction. Any other radix reads by Horner's rule nine-or-so digits at a time
+  (the most whose value fits a limb) and writes by repeated short division by
+  the largest power of the radix that fits a limb.
+
+Divide and the digit conversions in a radix that is not a power of two are
+quadratic: dividing a 2^30-bit integer by a 2^29-bit one, or writing it in
+decimal, is days of work, paused at every budget but not finished in any useful
+time. Subquadratic division (Burnikel and Ziegler, 1998), divide-and-conquer
+radix conversion built on it, and a number-theoretic-transform multiply for
+the largest operands are planned in this design and not yet built: each is a
+new job kind, the interface does not change, and the bound above holds for
+each because they are built from the same quanta.
+
+### Conversions with `double`
+
+* *To `double`*: the nearest `double`, ties to even, with `GMATH_DECIMAL_`
+  inexact and overflow flags; a magnitude at or above 2^1024 minus half a unit
+  in the last place is infinity. A magnitude of more than 1,024 bits is decided
+  without reading its low limbs, so the conversion reads at most 33 limbs.
+* *From `double`*: exact; a NaN, an infinity or a value with a fraction is
+  refused with `GMATH_ERR_INVALID` (ECMAScript's NumberToBigInt RangeError is
+  the engine's to raise). -0 gives 0.
+* *Compare with a `double`*: exact, by the mathematical values, with NaN
+  unordered; -0 equals 0, and an infinity is beyond every integer. It is what
+  IsLessThan and IsLooselyEqual need when one side is a BigInt.
+
+### Digits
+
+`gmath_int_from_digits` reads digits only: no sign, no prefix, no separator and
+no space, which are each format's grammar and are checked by its caller (an
+ECMAScript literal and `BigInt("0x...")` differ). Letters of either case are
+digits from 10 up. `gmath_int_to_digits` writes lowercase digits with a leading
+`-` for a negative value, which is what `BigInt.prototype.toString` writes.
+
+### Gates
+
+* *The oracle.* `tests/corpus/bigint.corpus` is written by
+  `tools/oracle/gen_corpus_bigint.py` with Python's own integers, an
+  implementation that shares nothing with this one: generated operands of
+  every size from one limb to past the multiply threshold several times over,
+  with zero, plus and minus one, every limb boundary and all-ones limbs mixed
+  in, and the answer for every operation. The test requires the same limbs.
+* *The limit.* Every operation at `max_bits` of 2^30 and one bit past it.
+* *Bounded work.* Every job, stepped with budgets from 1 bit to many quanta,
+  reports `spent` inside the bound on every step, reaches the result the
+  unlimited call reaches, and a 2^30-bit multiply is paused within the bound.
+  `make check-planted-bigint` plants defects (a quantum made longer than its
+  stated size, a step that ignores its budget) and requires the bound test to
+  fail on each.
+
+## Non-decimal integer text
+
+**Status:** design; not yet built.
+
+`gmath_radix_to_double` and `gmath_radix_parse` (`decimal.h`): the digits of a
+non-negative integer in radix 2 to 36, rounded to the nearest `double`, ties
+to even. They are what ECMAScript's binary, octal and hexadecimal literals and
+`parseInt` need (ECMA-262, the 2026 edition, 12.9.3 and 19.2.5); that edition
+lets `parseInt` approximate in a radix other than 2, 4, 8, 10, 16 and 32, and
+this rounds correctly in every radix, so one answer holds everywhere.
+
+The value is an integer, so it needs no division. It is read by Horner's rule
+into a fixed integer of 34 limbs, and once it reaches 2^1024 it can only grow,
+so it is infinity and the rest of the digits are only checked; an input of any
+length costs one pass over its digits and at most 1,089 bits of arithmetic.
+Below 2^1024 the top 54 bits and a flag for any nonzero bit below them are
+rounded once, as decimal reading rounds, and a result that rounds up to 2^1024
+is infinity. Inexact and overflow come back as the `GMATH_DECIMAL_` flags;
+underflow cannot happen. Nothing reads the locale, allocates, or raises a
+floating-point exception. The reference for the tests is Python's exact
+integer-to-float conversion, which rounds correctly, over generated digit
+strings at and around every rounding boundary.
+
 ## Exact binary remainder
 
 `gmath_fmod` and `gmath_fmodf` use integer arithmetic on the IEEE significand
