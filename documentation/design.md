@@ -1,6 +1,6 @@
 # Design
 
-**Status:** `sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow` and `hypot` are implemented (CAP-1), with the exact functions of `basic.h` and the decimal conversions of `decimal.h`.
+**Status:** `sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow` and `hypot` are implemented (CAP-1), with the exact functions of `basic.h`, the decimal conversions of `decimal.h` and the arbitrary-precision integers of `bigint.h`.
 
 Deterministic elementary functions that give the same bits on every host.
 
@@ -335,7 +335,9 @@ the shared grammar (JSON forbids `+1`, `.5` and `01`) checks its own rule.
 
 ## Arbitrary-precision integers
 
-**Status:** design; not yet built.
+**Status:** built: every operation, its measure, and the jobs of multiply,
+divide, power and digits, with the corpus and limit gates below. The bounded
+work gate (`make check-planted-bigint`) is not yet built.
 
 `bigint.h`; `src/bigint/`. Integers of any size the caller allows, with the
 operations ECMAScript's BigInt needs (ECMA-262, the 2026 edition, 6.1.6.2 and
@@ -527,6 +529,10 @@ digits from 10 up. `gmath_int_to_digits` writes lowercase digits with a leading
   every size from one limb to past the multiply threshold several times over,
   with zero, plus and minus one, every limb boundary and all-ones limbs mixed
   in, and the answer for every operation. The test requires the same limbs.
+  `make check-bigint-corpus` regenerates the committed corpus and requires it
+  byte-identical, then runs a sample drawn with a fresh seed. Division cases
+  whose quotient estimate is too large (Algorithm D's add-back) are selected by
+  simulating the estimate, so that rare step is taken 150 times.
 * *The limit.* Every operation at `max_bits` of 2^30 and one bit past it.
 * *Bounded work.* Every job, stepped with budgets from 1 bit to many quanta,
   reports `spent` inside the bound on every step, reaches the result the

@@ -167,6 +167,21 @@ And exact conversion between decimal and `double` (`ghoti.io/math/decimal.h`):
 * None of them reads the locale or the rounding mode, allocates, or raises an exception, so the
   same text gives the same bits everywhere. See `documentation/design.md`, "Decimal conversion".
 
+Arbitrary-precision integers (`ghoti.io/math/bigint.h`), with what ECMAScript's BigInt needs:
+add, subtract, multiply, divide and remainder (truncating), power, negate, shifts (floor),
+and/or/xor/not in two's complement, comparison with an integer or a `double`, `asIntN`,
+`asUintN`, digits in radix 2 to 36 both ways, and conversion to and from `double`.
+* An integer is sign and magnitude in 32-bit limbs the caller owns (`GMATH_Int`), and a
+  result is written into the caller's buffer (`GMATH_IntBuf`). Nothing allocates: each
+  operation has a `_size` call, the caller allocates what it says, then calls the operation.
+* A result wider than the caller's `max_bits` is `GMATH_ERR_LIMIT`; the library never
+  returns an allocation failure, because it never allocates.
+* Multiply (Karatsuba above 32 limbs), divide (Knuth's Algorithm D), power and the digit
+  conversions are also jobs (`GMATH_IntJob`, which holds no pointer) that the caller steps
+  with a budget of work in bits; a step overruns its budget by less than 36,864 bits.
+* Checked against Python's integers over generated operands of every size and shape. See
+  `documentation/design.md`, "Arbitrary-precision integers".
+
 Also `gmath_version_string()`, `gmath_version_number()` and `gmath_result_string()`, and the gates every
 library in the shape family runs in `make test`.
 

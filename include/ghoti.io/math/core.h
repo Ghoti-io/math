@@ -22,7 +22,8 @@
  * @file core.h
  *
  * The version this build reports, and the result code of the functions that
- * can fail (decimal.h; the functions of basic.h and elementary.h cannot).
+ * can fail (decimal.h and bigint.h; the functions of basic.h and elementary.h
+ * cannot).
  */
 
 #ifndef GHOTI_IO_GMATH_CORE_H
@@ -45,7 +46,7 @@ typedef enum {
   GMATH_ERR_IO,          ///< Not returned by this library.
   GMATH_ERR_FORMAT,      ///< The text is not a number in the grammar asked for.
   GMATH_ERR_UNSUPPORTED, ///< Not returned by this library.
-  GMATH_ERR_LIMIT,       ///< Not returned by this library.
+  GMATH_ERR_LIMIT,       ///< An integer result is wider than the caller's `max_bits` (bigint.h).
   GMATH_ERR_CORRUPT,     ///< Not returned by this library.
   GMATH_ERR_OOM,         ///< Not returned by this library: nothing allocates.
   GMATH_ERR_INVALID,     ///< A caller-supplied argument is wrong.
