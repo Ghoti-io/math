@@ -265,7 +265,7 @@ TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cfla
 # check-symbols is right to reject in a shipping library.
 PRODUCTION_LINK_GATE := $(if $(filter Linux,$(OS_NAME)),check-production-link)
 X87_ROUNDING_GATE := $(if $(filter Linux,$(OS_NAME)),check-x87-rounding)
-TEST_GATES ?= check-four-force-flags check-long-double-dd check-long-double-dd-controls check-strict-build check-long-double-seventeen check-long-double-seventeen-controls check-long-double-eleven check-long-double-eleven-controls check-long-double-nine check-long-double-nine-controls check-long-double-scale check-long-double-scale-controls check-long-double check-long-double-controls check-symbols check-remaining check-error-gamma check-inverse-hyperbolic check-hyperbolic check-log1p-expm1 check-inverse-trig check-grid-cache $(X87_ROUNDING_GATE) $(PRODUCTION_LINK_GATE) check-atan-cache check-atan-bench-controls check-atan-oracle-controls check-atan-controls check-atan-harness check-planted-atan check-atan check-atan-oracle check-positive-difference-bench-controls check-positive-difference-oracle-controls check-positive-difference check-positive-difference-harness check-positive-difference-controls check-planted-positive-difference check-positive-difference-oracle check-currentint-baseline-controls check-currentint-bench-controls check-currentint-link check-currentint-controls check-currentint check-planted-currentint check-currentint-oracle check-currentint-oracle-controls check-nearby-mode-plants check-nearby-link check-nearby check-planted-nearby check-nearby-controls check-nearby-oracle check-nearby-oracle-controls check-ieee-remainder-prior-driver check-ieee-remainder-portable check-ieee-remainder check-planted-ieee-remainder check-ieee-remainder-reference-controls check-ieee-remainder-oracle check-cbrtf-fast-budget check-cbrtf-compat-driver check-cbrtf check-planted-cbrtf check-cbrtf-oracle check-long-scale check-planted-long-scale check-long-scale-oracle check-exponent-domain-driver check-exponent-value check-planted-exponent-value check-exponent-value-oracle check-fraction-split-oracle check-fraction-split check-planted-fraction-split check-aliasing check-stamps check-fp-contract check-edges check-libm check-no-x87 check-gates check-corpus-hash check-planted check-oracle-fresh check-remainder-corpus check-bigint-corpus check-planted-bigint check-radix-corpus check-extrema-corpus check-logbase-oracle check-exp2-oracle check-exp2f-oracle check-exp2f-special check-expf-oracle check-expf-special check-logf-oracle check-logf-special check-log10f-oracle check-log10f-special check-hypotf-oracle check-hypotf-special check-atan2f-oracle check-atan2f-special check-budget-optimization check-adjacent-oracle check-adjacent-special check-planted-adjacent check-adjacent-compat-driver check-floatscale-oracle check-floatscale-special check-planted-floatscale check-intround-oracle check-intround-special check-planted-intround check-planted-atanf check-atanf-special check-atanf-compat check-atanf-oracle check-cbrt-oracle check-floatbasic-oracle check-floatbasic-special check-floattrig-oracle check-floattrig-special check-floattrig-wide run-examples check-sanitizer-build
+TEST_GATES ?= check-four-force-flags check-long-double-dd check-long-double-dd-controls check-strict-build check-long-double-seventeen check-long-double-seventeen-controls check-long-double-eleven check-long-double-eleven-controls check-long-double-nine check-long-double-nine-controls check-long-double-scale check-long-double-scale-controls check-long-double check-long-double-controls check-symbols check-remaining check-error-gamma check-inverse-hyperbolic check-hyperbolic check-log1p-expm1 check-inverse-trig check-grid-cache $(X87_ROUNDING_GATE) $(PRODUCTION_LINK_GATE) check-atan-cache check-atan-bench-controls check-atan-oracle-controls check-atan-controls check-atan-harness check-planted-atan check-atan check-atan-oracle check-positive-difference-bench-controls check-positive-difference-oracle-controls check-positive-difference check-positive-difference-harness check-positive-difference-controls check-planted-positive-difference check-positive-difference-oracle check-currentint-baseline-controls check-currentint-bench-controls check-currentint-link check-currentint-controls check-currentint check-planted-currentint check-currentint-oracle check-currentint-oracle-controls check-nearby-mode-plants check-nearby-link check-nearby check-planted-nearby check-nearby-controls check-nearby-oracle check-nearby-oracle-controls check-ieee-remainder-prior-driver check-ieee-remainder-portable check-ieee-remainder check-planted-ieee-remainder check-ieee-remainder-reference-controls check-ieee-remainder-oracle check-cbrtf-fast-budget check-cbrtf-compat-driver check-cbrtf check-planted-cbrtf check-cbrtf-oracle check-long-scale check-planted-long-scale check-long-scale-oracle check-exponent-domain-driver check-exponent-value check-planted-exponent-value check-exponent-value-oracle check-fraction-split-oracle check-fraction-split check-planted-fraction-split check-aliasing check-stamps check-fp-contract check-edges check-libm check-no-x87 check-gates check-corpus-hash check-planted check-oracle-fresh check-remainder-corpus check-bigint-corpus check-planted-bigint check-bigint-subquadratic check-radix-corpus check-extrema-corpus check-logbase-oracle check-exp2-oracle check-exp2f-oracle check-exp2f-special check-expf-oracle check-expf-special check-logf-oracle check-logf-special check-log10f-oracle check-log10f-special check-hypotf-oracle check-hypotf-special check-atan2f-oracle check-atan2f-special check-budget-optimization check-adjacent-oracle check-adjacent-special check-planted-adjacent check-adjacent-compat-driver check-floatscale-oracle check-floatscale-special check-planted-floatscale check-intround-oracle check-intround-special check-planted-intround check-planted-atanf check-atanf-special check-atanf-compat check-atanf-oracle check-cbrt-oracle check-floatbasic-oracle check-floatbasic-special check-floattrig-oracle check-floattrig-special check-floattrig-wide run-examples check-sanitizer-build
 
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
@@ -385,7 +385,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: run-examples
 .PHONY: check-fp-contract check-edges check-libm check-no-x87 check-gates libver-gen
 .PHONY: oracle-selfcheck bench check-corpus-hash check-planted check-planted-exact check-planted-decimal check-oracle-fresh oracle-build oracle-version oracle-fit oracle-corpus oracle-fresh corpus-hash-update
-.PHONY: check-planted-remainder check-remainder-corpus check-bigint-corpus check-radix-corpus check-planted-bigint
+.PHONY: check-planted-remainder check-remainder-corpus check-bigint-corpus check-radix-corpus check-planted-bigint check-bigint-subquadratic bench-bigint
 .PHONY: check-planted-extrema check-extrema-corpus
 .PHONY: check-planted-logbase check-logbase-oracle oracle-logbase oracle-fit-logbase
 .PHONY: check-planted-exp2 check-exp2-oracle oracle-exp2
@@ -526,6 +526,7 @@ BENCH_PROBE_EXTREMA := $(APP_DIR)/tools/bench-extrema$(EXE_EXTENSION)
 BENCH_PROBE_LOGBASE := $(APP_DIR)/tools/bench-logbase$(EXE_EXTENSION)
 BENCH_PROBE_EXP2 := $(APP_DIR)/tools/bench-exp2$(EXE_EXTENSION)
 BENCH_PROBE_CBRT := $(APP_DIR)/tools/bench-cbrt$(EXE_EXTENSION)
+BENCH_PROBE_BIGINT := $(APP_DIR)/tools/bench-bigint$(EXE_EXTENSION)
 BENCH_PROBE_FLOATBASIC := $(APP_DIR)/tools/bench-floatbasic$(EXE_EXTENSION)
 BENCH_PROBE_FLOATTRIG := $(APP_DIR)/tools/bench-floattrig$(EXE_EXTENSION)
 FLOATTRIG_SPECIAL_PROBE := $(APP_DIR)/tools/probe-floattrig-special$(EXE_EXTENSION)
@@ -768,6 +769,17 @@ $(BENCH_PROBE_FLOATBASIC): tools/bench-floatbasic.c $(APP_DIR)/$(STATIC_TARGET) 
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $< $(TEST_LINK_FLAGS) $(SELF_LIBRARY) -lm
 
+# src/bigint/job.c again, with its thresholds as variables the bench sets; it
+# comes ahead of the archive, which is linked without --whole-archive so that
+# the archive's own job object is not drawn in beside it.
+$(BENCH_PROBE_BIGINT): tools/bench-bigint.c src/bigint/job.c $(APP_DIR)/$(STATIC_TARGET) $(FLAGS_STAMP)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DGMATH_BUILD -DGMATH_BIGINT_TUNABLE $(INCLUDE) -o $@ tools/bench-bigint.c \
+		src/bigint/job.c $(TEST_LINK_FLAGS) $(APP_DIR)/$(STATIC_TARGET) $(DEP_LIBS) -lm
+
+bench-bigint: $(BENCH_PROBE_BIGINT) ## Time the big-integer methods against each other, for the thresholds (a measurement, not a test)
+	$(BENCH_PROBE_BIGINT) thresholds
+
 $(BENCH_PROBE_CBRT): tools/bench-cbrt.c $(APP_DIR)/$(STATIC_TARGET) $(FLAGS_STAMP)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $< $(TEST_LINK_FLAGS) $(SELF_LIBRARY) -lm
@@ -848,6 +860,15 @@ check-planted-bigint: $(LIBOBJECTS) ## Fail unless the bounded-work test passes 
 	 PLANT_OTHER_OBJS='$(filter-out $(OBJ_DIR)/bigint/job.o,$(LIBOBJECTS))' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-bigint' \
 	 python3 tools/check-planted-bigint.py
+
+check-bigint-subquadratic: $(LIBOBJECTS) ## Fail unless the corpus and the work bound hold with every subquadratic method taken at its smallest size, and each planted defect in them is caught
+	@python3 tools/gen_ntt_constants.py --check src/bigint/job.c
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_CXX_INCLUDE='$(INCLUDE) -Itests' \
+	 PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(DEP_LIBS) $(GTEST_FLAGS)' \
+	 PLANT_OTHER_OBJS='$(filter-out $(OBJ_DIR)/bigint/job.o,$(LIBOBJECTS))' \
+	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/subquadratic-bigint' \
+	 PLANT_CORPUS_DIR='tests/corpus' python3 tools/check-bigint-subquadratic.py
 
 check-planted-exact: $(OBJ_DIR)/tests/test_basic.o $(HASH_PROBE) $(LIBOBJECTS) ## Fail unless each planted defect in sqrt, the rounding and the exponent functions fails testBasic or the corpus hash
 	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
@@ -1321,15 +1342,18 @@ check-remainder-corpus: $(APP_DIR)/testRemainder$(EXE_EXTENSION) ## Reproduce th
 	 LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRemainder$(EXE_EXTENSION) --gtest_brief=1 \
 	 || { printf 'check-remainder-corpus: FAIL with seed %s\n' "$$seed" >&2; exit 1; }
 
-check-bigint-corpus: $(APP_DIR)/testBigint$(EXE_EXTENSION) ## Reproduce the big-integer corpus from Python's integers and check a fresh sample
+check-bigint-corpus: $(APP_DIR)/testBigint$(EXE_EXTENSION) ## Reproduce the big-integer corpora from Python's integers and check a fresh sample
 	@mkdir -p $(BUILD_DIR)/bigint-committed $(BUILD_DIR)/bigint-fresh
 	@python3 tools/oracle/gen_corpus_bigint.py $(BUILD_DIR)/bigint-committed/bigint.corpus
 	@cmp tests/corpus/bigint.corpus $(BUILD_DIR)/bigint-committed/bigint.corpus
+	@python3 tools/oracle/gen_corpus_bigint_large.py $(BUILD_DIR)/bigint-committed/bigint-large.corpus
+	@cmp tests/corpus/bigint-large.corpus $(BUILD_DIR)/bigint-committed/bigint-large.corpus
 	@seed=$${GMATH_ORACLE_SEED:-$$(date +%s)}; \
 	 printf 'check-bigint-corpus: fresh seed %s\n' "$$seed"; \
 	 python3 tools/oracle/gen_corpus_bigint.py $(BUILD_DIR)/bigint-fresh/bigint.corpus $$seed && \
+	 python3 tools/oracle/gen_corpus_bigint_large.py $(BUILD_DIR)/bigint-fresh/bigint-large.corpus $$seed && \
 	 GMATH_BIGINT_CORPUS_DIR=$(BUILD_DIR)/bigint-fresh \
-	 LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testBigint$(EXE_EXTENSION) --gtest_brief=1 --gtest_filter='Corpus.*' \
+	 LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testBigint$(EXE_EXTENSION) --gtest_brief=1 --gtest_filter='Corpus.*:LargeCorpus.*' \
 	 || { printf 'check-bigint-corpus: FAIL with seed %s\n' "$$seed" >&2; exit 1; }
 
 check-radix-corpus: $(APP_DIR)/testRadix$(EXE_EXTENSION) ## Reproduce the radix-literal corpus from Python's integers and check a fresh sample

@@ -475,21 +475,26 @@ GMATH_API GMATH_Result gmath_int_pow_step(GMATH_IntJob * job, GMATH_Int a, GMATH
 /**
  * @brief Measure the integer @p length digits in @p radix spell.
  *
- * The measure is constant work: it is taken from @p length, not from the
- * digits, so leading zeros count toward it.  It never exceeds what
- * @p max_bits allows, plus one limb.
+ * The measure is constant work: it is taken from @p length and @p max_bits,
+ * not from the digits, so leading zeros count toward it.  The result's measure
+ * never exceeds what @p max_bits allows, plus one limb.  The scratch is zero
+ * for a radix that is a power of two and for a text too short for the
+ * divide-and-conquer reading (some thousands of digits); above, it is a small
+ * multiple of the limbs the digits can need, counting no more digits than
+ * @p max_bits allows.
  *
- * @param digits    The digits (checked by the conversion, not here).
- * @param length    The number of digits, at least 1.
- * @param radix     2 to 36.
- * @param max_bits  As for ::gmath_int_add.
- * @param out_limbs Receives the measure, only on success.
+ * @param digits        The digits (checked by the conversion, not here).
+ * @param length        The number of digits, at least 1.
+ * @param radix         2 to 36.
+ * @param max_bits      As for ::gmath_int_add.
+ * @param out_limbs     Receives the result's measure, only on success.
+ * @param scratch_limbs Receives the limbs of scratch the reading needs.
  * @return ::GMATH_OK; ::GMATH_ERR_INVALID for a radix out of range, a zero
- *         @p length, a NULL @p digits or a NULL @p out_limbs.
+ *         @p length, a NULL @p digits or a NULL output.
  */
 GMATH_API GMATH_Result gmath_int_from_digits_size(const char * digits, size_t length,
                                                   unsigned radix, uint64_t max_bits,
-                                                  size_t * out_limbs);
+                                                  size_t * out_limbs, size_t * scratch_limbs);
 
 /**
  * @brief The integer `(-1)^negative * digits` in @p radix, all at once.
@@ -499,18 +504,23 @@ GMATH_API GMATH_Result gmath_int_from_digits_size(const char * digits, size_t le
  * to each format's grammar and its caller.  Leading zeros are allowed.  A zero
  * is never negative.
  *
+ * @param scratch          At least ::gmath_int_from_digits_size's scratch
+ *                         limbs; may be NULL when that is 0.
+ * @param scratch_capacity The limbs at @p scratch.
  * @return ::GMATH_OK; ::GMATH_ERR_LIMIT when the value is wider than
  *         @p max_bits; ::GMATH_ERR_INVALID for a character that is not a digit
  *         of the radix, and as for ::gmath_int_from_digits_size.
  */
 GMATH_API GMATH_Result gmath_int_from_digits(const char * digits, size_t length, unsigned radix,
                                              bool negative, uint64_t max_bits,
-                                             GMATH_IntBuf * out);
+                                             GMATH_IntBuf * out, GMATH_Limb * scratch,
+                                             size_t scratch_capacity);
 
 /** @brief Measure as ::gmath_int_from_digits_size and make @p job the reading. */
 GMATH_API GMATH_Result gmath_int_from_digits_begin(GMATH_IntJob * job, const char * digits,
                                                    size_t length, unsigned radix, bool negative,
-                                                   uint64_t max_bits, size_t * out_limbs);
+                                                   uint64_t max_bits, size_t * out_limbs,
+                                                   size_t * scratch_limbs);
 
 /**
  * @brief Do up to @p budget_bits of the reading @p job began; as
@@ -519,6 +529,7 @@ GMATH_API GMATH_Result gmath_int_from_digits_begin(GMATH_IntJob * job, const cha
  */
 GMATH_API GMATH_Result gmath_int_from_digits_step(GMATH_IntJob * job, const char * digits,
                                                   size_t length, GMATH_IntBuf * out,
+                                                  GMATH_Limb * scratch, size_t scratch_capacity,
                                                   uint64_t budget_bits, uint64_t * spent_bits,
                                                   bool * done);
 

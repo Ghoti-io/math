@@ -54,6 +54,12 @@ constexpr uint64_t kNoLimit = GMATH_INT_BITS_MAX;
 constexpr uint64_t kTouchesPerIteration = 3;
 constexpr uint64_t kTouchSlack = 64;
 
+#ifdef GMATH_BIGINT_SMALL_THRESHOLDS
+constexpr bool kSmallThresholds = true;
+#else
+constexpr bool kSmallThresholds = false;
+#endif
+
 const uint64_t kBudgets[] = {1, 31, 32, 33, 1000, kQ - 1, kQ, kQ + 1, 3 * kQ + 7, 40 * kQ};
 
 std::mt19937_64 & Rng() {
@@ -265,22 +271,24 @@ void StepPow(const Big & a0, uint64_t e, uint64_t budget) {
 void StepFromDigits(const std::string & text0, unsigned radix, bool neg, uint64_t budget) {
   SCOPED_TRACE("from_digits radix " + std::to_string(radix) + " length " +
                std::to_string(text0.size()) + " budget " + std::to_string(budget));
-  size_t on = 0;
-  ASSERT_EQ(gmath_int_from_digits_size(text0.data(), text0.size(), radix, kNoLimit, &on),
+  size_t on = 0, sn = 0;
+  ASSERT_EQ(gmath_int_from_digits_size(text0.data(), text0.size(), radix, kNoLimit, &on, &sn),
             GMATH_OK);
-  std::vector<uint32_t> want_v = Garbage(on);
+  std::vector<uint32_t> want_v = Garbage(on), ws = Garbage(sn);
   GMATH_IntBuf want = Buf(want_v);
-  ASSERT_EQ(gmath_int_from_digits(text0.data(), text0.size(), radix, neg, kNoLimit, &want),
+  ASSERT_EQ(gmath_int_from_digits(text0.data(), text0.size(), radix, neg, kNoLimit, &want,
+                                  ws.empty() ? nullptr : ws.data(), ws.size()),
             GMATH_OK);
 
   std::vector<char> text(text0.begin(), text0.end());
   GMATH_IntJob job;
-  size_t on2 = 0;
+  size_t on2 = 0, sn2 = 0;
   ASSERT_EQ(gmath_int_from_digits_begin(&job, text.data(), text.size(), radix, neg, kNoLimit,
-                                        &on2),
+                                        &on2, &sn2),
             GMATH_OK);
   ASSERT_EQ(on2, on);
-  std::vector<uint32_t> out_v = Garbage(on);
+  ASSERT_EQ(sn2, sn);
+  std::vector<uint32_t> out_v = Garbage(on), s = Garbage(sn);
   size_t oc = 0x7777;
   bool oneg = false;
   Stats st;
@@ -290,10 +298,13 @@ void StepFromDigits(const std::string & text0, unsigned radix, bool neg, uint64_
     if (MoveNow(st, budget)) {
       Move(text);
       Move(out_v);
+      Move(s);
     }
     GMATH_IntBuf out = {out_v.data(), out_v.size(), oc, oneg};
     ASSERT_NO_FATAL_FAILURE(CheckStep(budget, [&](uint64_t * spent, bool * d) {
-      return gmath_int_from_digits_step(&job, text.data(), text.size(), &out, budget, spent, d);
+      return gmath_int_from_digits_step(&job, text.data(), text.size(), &out,
+                                        s.empty() ? nullptr : s.data(), s.size(), budget, spent,
+                                        d);
     }, &rc, &done, &st));
     ASSERT_EQ(rc, GMATH_OK);
     oc = out.count;
@@ -360,9 +371,16 @@ std::string RandomDigits(size_t n, unsigned radix) {
 } // namespace
 
 TEST(BigIntWork, MultiplyStaysWithinEveryBudget) {
-  const size_t shapes[][2] = {{1, 1},     {5, 3},     {33, 33},   {64, 31},  {100, 100},
-                              {257, 129}, {700, 700}, {1100, 1100}, {3000, 40}, {2500, 2500}};
+  /* Through every method: 11,000 limbs is the transform's threshold.  The
+     build with the least thresholds (check-bigint-subquadratic) takes every
+     method at the small shapes already, so it leaves out the largest. */
+  const size_t shapes[][2] = {{1, 1},       {5, 3},     {33, 33},   {64, 31},
+                              {100, 100},   {257, 129}, {700, 700}, {1100, 1100},
+                              {3000, 40},   {2500, 2500}, {11000, 11000}};
   for (const auto & sh : shapes) {
+    if (kSmallThresholds && sh[0] > 3000) {
+      continue;
+    }
     Big a = Random(sh[0], true), b = Random(sh[1]);
     for (uint64_t budget : kBudgets) {
       ASSERT_NO_FATAL_FAILURE(StepMul(a, b, budget));
@@ -375,8 +393,11 @@ TEST(BigIntWork, MultiplyStaysWithinEveryBudget) {
 }
 
 TEST(BigIntWork, DivideStaysWithinEveryBudget) {
-  const size_t shapes[][2] = {{2, 1},     {100, 1},   {5000, 1},  {100, 50},
-                              {700, 300}, {2000, 1000}, {3000, 2900}, {40, 60}};
+  /* Algorithm D, and Newton's reciprocal both for a quotient of 1,536 limbs
+     or more and for a divisor of 512 or more four times the quotient. */
+  const size_t shapes[][2] = {{2, 1},       {100, 1},     {5000, 1},    {100, 50},
+                              {700, 300},   {2000, 1000}, {3000, 2900}, {40, 60},
+                              {3100, 1540}, {2100, 2000}};
   for (const auto & sh : shapes) {
     Big a = Random(sh[0], true), b = Random(sh[1], true);
     for (uint64_t budget : kBudgets) {
@@ -403,14 +424,16 @@ TEST(BigIntWork, PowerStaysWithinEveryBudget) {
 }
 
 TEST(BigIntWork, DigitsBothWaysStayWithinEveryBudget) {
-  std::string dec = RandomDigits(12000, 10);
+  /* Each way on both sides of its divide-and-conquer threshold. */
+  std::string dec = RandomDigits(13000, 10), short_dec = RandomDigits(500, 10);
   std::string hex = RandomDigits(9000, 16);
   std::string seven = RandomDigits(3000, 7);
   std::string bin = std::string(5000, '0') + RandomDigits(4000, 2);
   std::string zeros(7000, '0');
-  Big x = Random(900, true);
+  Big x = Random(900, true), short_x = Random(60, true);
   for (uint64_t budget : kBudgets) {
     ASSERT_NO_FATAL_FAILURE(StepFromDigits(dec, 10, true, budget));
+    ASSERT_NO_FATAL_FAILURE(StepFromDigits(short_dec, 10, false, budget));
     ASSERT_NO_FATAL_FAILURE(StepFromDigits(hex, 16, false, budget));
     ASSERT_NO_FATAL_FAILURE(StepFromDigits(seven, 7, false, budget));
     ASSERT_NO_FATAL_FAILURE(StepFromDigits(bin, 2, true, budget));
@@ -418,6 +441,7 @@ TEST(BigIntWork, DigitsBothWaysStayWithinEveryBudget) {
     for (unsigned radix : {10u, 16u, 36u, 3u}) {
       ASSERT_NO_FATAL_FAILURE(StepToDigits(x, radix, budget));
     }
+    ASSERT_NO_FATAL_FAILURE(StepToDigits(short_x, 10, budget));
     ASSERT_NO_FATAL_FAILURE(StepToDigits(Big(), 10, budget));
   }
 }

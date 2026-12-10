@@ -178,9 +178,13 @@ and/or/xor/not in two's complement, comparison with an integer or a `double`, `a
   operation has a `_size` call, the caller allocates what it says, then calls the operation.
 * A result wider than the caller's `max_bits` is `GMATH_ERR_LIMIT`; the library never
   returns an allocation failure, because it never allocates.
-* Multiply (Karatsuba above 32 limbs), divide (Knuth's Algorithm D), power and the digit
-  conversions are also jobs (`GMATH_IntJob`, which holds no pointer) that the caller steps
-  with a budget of work in bits; a step overruns its budget by less than 36,864 bits.
+* Multiply (Karatsuba above 32 limbs, a number-theoretic transform for the largest), divide
+  (Knuth's Algorithm D, Newton's reciprocal for long quotients), power and the digit
+  conversions (divide and conquer for long values) are also jobs (`GMATH_IntJob`, which
+  holds no pointer) that the caller steps with a budget of work in bits; a step overruns
+  its budget by less than 36,864 bits. Printing a 2^30-bit value in decimal, reading it
+  back and dividing it by a 2^29-bit value take about 22 minutes together on one core
+  (about an hour at the 2^32-bit cap), where quadratic methods would take days.
 * Checked against Python's integers over generated operands of every size and shape. See
   `documentation/design.md`, "Arbitrary-precision integers".
 

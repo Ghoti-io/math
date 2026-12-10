@@ -114,3 +114,5 @@ tests/corpus/long-double-nine.json text eol=lf
 
 # Focused independent error/gamma enclosure bytes.
 tests/corpus/error-gamma.json text eol=lf
+tests/corpus/bigint.corpus text eol=lf
+tests/corpus/bigint-large.corpus text eol=lf

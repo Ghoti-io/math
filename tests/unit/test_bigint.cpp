@@ -6,6 +6,8 @@
  * with Python's own integers, an independent implementation): every operation
  * has one correct answer, so the limbs and the sign must equal the oracle's.
  * The corpus is required: a missing or short file fails, it is never skipped.
+ * tests/corpus/bigint-large.corpus (gen_corpus_bigint_large.py) holds the
+ * operations whose method changes with size, at sizes past each threshold.
  * GMATH_BIGINT_CORPUS_DIR points the test at another directory (a sample drawn
  * with a fresh seed by `make check-bigint-corpus`).
  *
@@ -153,14 +155,16 @@ std::string ToDigits(const Big & a, unsigned radix) {
 
 GMATH_Result FromDigits(const std::string & text, unsigned radix, bool neg, uint64_t max_bits,
                         Big * out) {
-  size_t on = 0;
-  GMATH_Result r = gmath_int_from_digits_size(text.data(), text.size(), radix, max_bits, &on);
+  size_t on = 0, sn = 0;
+  GMATH_Result r =
+      gmath_int_from_digits_size(text.data(), text.size(), radix, max_bits, &on, &sn);
   if (r != GMATH_OK) {
     return r;
   }
-  std::vector<uint32_t> o = Garbage(on);
+  std::vector<uint32_t> o = Garbage(on), s = Garbage(sn);
   GMATH_IntBuf ob = Buf(o);
-  r = gmath_int_from_digits(text.data(), text.size(), radix, neg, max_bits, &ob);
+  r = gmath_int_from_digits(text.data(), text.size(), radix, neg, max_bits, &ob,
+                            s.empty() ? nullptr : s.data(), s.size());
   if (r == GMATH_OK) {
     *out = Result(ob);
   }
@@ -173,6 +177,16 @@ protected:
   static std::vector<std::vector<std::string>> rows_;
 };
 std::vector<std::vector<std::string>> Corpus::rows_;
+
+/* tests/corpus/bigint-large.corpus: the sizes past each default threshold. */
+class LargeCorpus : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() { rows_ = bigtest::ReadCorpus("bigint-large.corpus"); }
+  static std::vector<std::vector<std::string>> rows_;
+};
+std::vector<std::vector<std::string>> LargeCorpus::rows_;
+
+void CheckRows(const std::vector<std::vector<std::string>> & rows, size_t * checked);
 
 } // namespace
 
@@ -189,7 +203,30 @@ TEST_F(Corpus, EveryOperationIsPresentManyTimes) {
 
 TEST_F(Corpus, EveryResultEqualsTheOracles) {
   size_t checked = 0;
-  for (const auto & f : rows_) {
+  CheckRows(rows_, &checked);
+  EXPECT_GE(checked, 30000u) << "the corpus is missing or short";
+}
+
+TEST_F(LargeCorpus, EveryOperationIsPresent) {
+  std::map<std::string, size_t> seen;
+  for (const auto & r : rows_) seen[r[0]]++;
+  for (const char * op : {"mul", "divrem", "pow", "digits", "parse"}) {
+    EXPECT_GE(seen[op], 4u) << "the corpus " << bigtest::CorpusDir()
+                            << "/bigint-large.corpus is missing or short in " << op;
+  }
+}
+
+TEST_F(LargeCorpus, EveryResultEqualsTheOracles) {
+  size_t checked = 0;
+  CheckRows(rows_, &checked);
+  EXPECT_GE(checked, 90u) << "the corpus is missing or short";
+}
+
+namespace {
+
+void CheckRows(const std::vector<std::vector<std::string>> & rows, size_t * checked_out) {
+  size_t & checked = *checked_out;
+  for (const auto & f : rows) {
     const std::string & op = f[0];
     SCOPED_TRACE(op + " " + f[1].substr(0, 40));
     if (op == "add" || op == "sub" || op == "and" || op == "or" || op == "xor") {
@@ -290,8 +327,9 @@ TEST_F(Corpus, EveryResultEqualsTheOracles) {
     }
     checked++;
   }
-  EXPECT_GE(checked, 30000u) << "the corpus is missing or short";
 }
+
+} // namespace
 
 /* ------------------------------------------------------------------------ */
 /* The interface's promises                                                  */
@@ -334,8 +372,8 @@ TEST(BigIntInterface, ZeroDivisorNegativeExponentAndBadRadixAreInvalid) {
   EXPECT_EQ(gmath_int_pow_size(a.view(), Small(-1).view(), kNoLimit, &q, &s), GMATH_ERR_INVALID);
   EXPECT_EQ(gmath_int_to_digits_size(a.view(), 1, &q, &s), GMATH_ERR_INVALID);
   EXPECT_EQ(gmath_int_to_digits_size(a.view(), 37, &q, &s), GMATH_ERR_INVALID);
-  EXPECT_EQ(gmath_int_from_digits_size("1", 1, 37, kNoLimit, &q), GMATH_ERR_INVALID);
-  EXPECT_EQ(gmath_int_from_digits_size("", 0, 10, kNoLimit, &q), GMATH_ERR_INVALID);
+  EXPECT_EQ(gmath_int_from_digits_size("1", 1, 37, kNoLimit, &q, &s), GMATH_ERR_INVALID);
+  EXPECT_EQ(gmath_int_from_digits_size("", 0, 10, kNoLimit, &q, &s), GMATH_ERR_INVALID);
   Big out;
   EXPECT_EQ(FromDigits("12x4", 36, false, kNoLimit, &out), GMATH_OK); /* x is 33 */
   EXPECT_EQ(FromDigits("12x4", 16, false, kNoLimit, &out), GMATH_ERR_INVALID);

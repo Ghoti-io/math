@@ -337,7 +337,8 @@ the shared grammar (JSON forbids `+1`, `.5` and `01`) checks its own rule.
 ## Arbitrary-precision integers
 
 **Status:** built: every operation, its measure, and the jobs of multiply,
-divide, power and digits, with the corpus, limit and bounded-work gates below.
+divide, power and digits, with the subquadratic methods for large operands,
+and the corpus, limit and bounded-work gates below.
 
 `bigint.h`; `src/bigint/`. Integers of any size the caller allows, with the
 operations ECMAScript's BigInt needs (ECMA-262, the 2026 edition, 6.1.6.2 and
@@ -381,9 +382,9 @@ library's source; the algorithms are the textbook ones named below.
 
 The library never allocates. Each operation has a `_size` call that reads the
 operands' counts (and, where a bound needs it, their top limbs) and returns the
-limbs the result needs and, for multiply, divide, power and digits, the limbs of
-scratch the computation needs. The caller allocates both and calls the
-operation itself. A buffer smaller than the measure is refused with
+limbs the result needs and, for multiply, divide, power and digits in either
+direction, the limbs of scratch the computation needs. The caller allocates
+both and calls the operation itself. A buffer smaller than the measure is refused with
 `GMATH_ERR_INVALID` before anything is written.
 
 The reason is the heap the engine keeps its integers in. Its objects can move
@@ -398,7 +399,9 @@ A measure is an upper bound, not the exact size: the exact size of a sum, a
 product or a shift is known only once it is computed, and the count written on
 success says how many limbs were used. A power's result buffer is the size of
 the limit (below) whenever the operands do not decide its size, and digits read
-from text are measured from the number of significant digits.
+from text are measured from their count and the limit, not from the digits
+themselves, so that the measure is constant work (leading zeros count toward
+it).
 
 ### Two failures, two statuses
 
@@ -448,9 +451,11 @@ an inner loop: a pass over `k` limbs costs `32 k`, and a schoolbook product of
 every target and the algorithms are the same, an operation's work is the same
 number everywhere, which is what lets the engine charge fuel for it and get the
 same fuel on every target. The work is done in *quanta*: a schoolbook product
-of at most 32 by 32 limbs with its zeroing and its addition, or a pass over at
+of at most 32 by 32 limbs with its zeroing and its addition, a pass over at
 most 1,024 limbs of an addition, subtraction, copy, shift, short division or
-digit conversion. No quantum costs more than `GMATH_INT_QUANTUM_BITS`, 36,864
+digit conversion, or at most 512 butterflies of a transform (each charged as
+two limbs, for the two residues it reads and writes). No quantum costs more
+than `GMATH_INT_QUANTUM_BITS`, 36,864
 bits. Every 32 bits charged touches at most three limbs or characters (a fixed
 piece of work, such as Algorithm D's estimate of a quotient limb from five
 limbs, is charged for what it touches), so the figure reported is a measure of
@@ -475,14 +480,39 @@ rather than as recursion, so that a step can stop anywhere between quanta:
 * *Multiply*: Karatsuba's (1962) three half-size products above 32 limbs, the
   schoolbook product at and below. Unequal operands are cut into pieces the
   length of the shorter one, each multiplied as an equal pair (a last, shorter
-  piece reads zeros past its end), and added at their offsets; a piece's sum
-  can carry no further than its own end, because the partial product fits
-  below it. The job's frames are its recursion stack; 32 frames hold any
-  operand below 2^32 bits.
+  piece reads zeros past its end), and added at their offsets. From
+  `GMI_NTT` limbs of the shorter factor, a product is a number-theoretic
+  transform: the cyclic convolution of the two limb sequences modulo three
+  primes `c 2^k + 1` below 2^32 (3,221,225,473, 3,489,660,929 and
+  3,892,314,113, each with a root of unity of order 2^27), put back together
+  by the Chinese remainder theorem in Garner's form. A coefficient is below
+  2^90 and the primes' product above 2^95, so the residues decide it. The
+  arithmetic is Montgomery's, the forward transform decimation in frequency
+  (Gentleman and Sande, 1966) and the inverse decimation in time, so that no
+  permutation is done, each walked depth first so that a block small enough
+  for the cache stays there. A transform takes at most 2^27 limbs of product;
+  a longer product is cut into pieces of X, and, when Y itself is longer than
+  half a transform, into even pieces of Y too, each pair one transform, added
+  at its offset with its carry taken as far as it goes. The tables are derived
+  and checked (every root's order) by `tools/gen_ntt_constants.py`, which
+  `make test` runs. The job's frames are its recursion stack; 30 frames hold
+  any operand below 2^32 bits.
 * *Divide*: Knuth's Algorithm D (TAOCP vol. 2, 4.3.1): the divisor normalized
   so its top bit is set, one quotient limb estimated from the top limbs and
   corrected at most twice, a multiply-and-subtract, and a rare add-back, each
-  pass cut into quanta; a one-limb divisor is a short division.
+  pass cut into quanta; a one-limb divisor is a short division. When the
+  quotient needs `GMI_DIV` limbs of the divisor or more, or the divisor has
+  `GMI_DIVQ` limbs or more and the quotient needs at most a quarter of them
+  (Algorithm D then spends most of its time on the divisor's low limbs, which
+  one product does faster), Newton's iteration for
+  the reciprocal (Brent and Zimmermann, *Modern Computer Arithmetic*, 2010,
+  Algorithm 3.5; Algorithm D at its base of `GMI_RB` limbs, at most four
+  corrections at each level) of the divisor's top limbs that the quotient
+  depends on, then the quotient a block at a time (a product by the reciprocal,
+  a subtraction, at most four corrections), then the low limbs of the divisor
+  subtracted once and an add-back if that went below zero. This takes the
+  place of Burnikel and Ziegler's recursion, with the same purpose: the cost
+  is a small number of products, so it follows the multiply.
 * *Power*: left-to-right binary exponentiation, each square and product a
   multiply job nested in the power job, alternating between two scratch
   results. A magnitude never decreases along the way when the base is at least
@@ -492,16 +522,63 @@ rather than as recursion, so that a step can stop anywhere between quanta:
 * *Digits*: a radix that is a power of two is a bit-slicing pass in each
   direction. Any other radix reads by Horner's rule nine-or-so digits at a time
   (the most whose value fits a limb) and writes by repeated short division by
-  the largest power of the radix that fits a limb.
+  the largest power of the radix that fits a limb, `M`. From `GMI_TO` limbs
+  (writing) and `GMI_FROM` digits (reading) both go by divide and conquer over
+  the squares `P_j = M^(2^j)` (MCA 1.7). Writing divides the value by the
+  largest power, then each half by the next, down to pieces of
+  `2^GMI_TOLEAF` limbs, each written by short division into its fixed number
+  of digits; each `P_j` is normalized once and its reciprocal computed once,
+  so a split is a block quotient as above. Reading turns pieces of
+  `M^(2^GMI_FROMLEAF)` digits into limbs by Horner's rule, then joins pairs,
+  the higher times `P_j` plus the lower, up to the whole. A text too long for
+  `max_bits` is refused from its count of significant digits before any of
+  that is done.
 
-Divide and the digit conversions in a radix that is not a power of two are
-quadratic: dividing a 2^30-bit integer by a 2^29-bit one, or writing it in
-decimal, is days of work, paused at every budget but not finished in any useful
-time. Subquadratic division (Burnikel and Ziegler, 1998), divide-and-conquer
-radix conversion built on it, and a number-theoretic-transform multiply for
-the largest operands are planned in this design and not yet built: each is a
-new job kind, the interface does not change, and the bound above holds for
-each because they are built from the same quanta.
+Every method is a job kind of its own, built from the same quanta, so the
+bound above holds for each and the interface is the one the quadratic methods
+had, except that reading digits now takes a scratch buffer as writing them
+does.
+
+**Thresholds.** Each was chosen by `tools/bench-bigint.c` (`make bench-bigint`),
+which builds `src/bigint/job.c` with `GMATH_BIGINT_TUNABLE`, where the
+thresholds are variables, and times each method against the one it replaces at
+the same size on fixed pseudo-random operands: the least of five runs, each the
+call repeated for at least 50 ms. It was run twice on a 32-thread x86-64 build
+host shared with other work, in the gcc16 build image with the release flags;
+the two runs differ by up to a third on some rows, so each threshold is the
+least sampled size from which the new method was not slower in either run,
+rounded up:
+
+| Threshold | Default | What the runs showed |
+|-----------|---------|----------------------|
+| `GMI_NTT`, the shorter factor's limbs | 11,000 | balanced products: the transform is slower below about 10,000 limbs (its length is a power of two, so a product just past one costs twice one just below), never from 11,000 (0.88 there, 0.47 at 16,384); with one factor eight times the other it wins from 3,072 |
+| `GMI_DIV`, divisor limbs the quotient needs | 1,536 | 2n by n: Newton 1.00 at 1,024, 0.89 to 0.92 at 1,280 to 1,536 in one run; 1.13 at 1,024 and 0.77 at 2,048 in the other |
+| `GMI_DIVQ`, divisor limbs with a quotient of at most a quarter of them | 512 | Newton's short block quotient and one product for the divisor's low limbs beat Algorithm D's limb at a time for every quotient up to a quarter of a divisor of 512 limbs or more (0.62 to 0.93), and lose with divisors of 256 limbs or fewer |
+| `GMI_RB`, the reciprocal's base | 32 | from 4 to 128 limbs the time of a 4,096 by 2,048 division moved by under 4%, inside the noise |
+| `GMI_TO`, limbs | 768 | slower at 512 (1.07, since a value just over a power of two limbs gets a piece array of twice its size), never from 768 (0.65) |
+| `GMI_TOLEAF`, log2 of a leaf's limbs | 4 | 1 to 7 within 5% |
+| `GMI_FROM`, digits | 12,000 | slower at 9,600 in one run (1.15), never from 12,000 (0.97, 0.80 at 38,400) |
+| `GMI_FROMLEAF`, log2 of a leaf's limbs | 4 | 1 to 7 within 3% |
+
+The thresholds are high because the limbs are 32 bits and the transform's
+arithmetic is portable C: a product of two 8,192-limb operands takes 2.8 ms by
+transform and 4.3 ms by Karatsuba.
+
+**Total time at the cap.** The same program, `bench-bigint large BITS`, times
+the direct calls (one job stepped without a budget) on a pseudo-random value of
+exactly BITS bits: writing it in decimal, reading that text back (checked equal),
+and dividing it by a pseudo-random value of BITS/2 bits (checked by multiplying
+back). On the same host, one thread, release flags, default thresholds:
+
+| Bits | to_digits (decimal) | from_digits | divrem by BITS/2 | Total | Peak resident |
+|------|---------------------|-------------|------------------|-------|---------------|
+| 2^30 | 906 s | 331 s | 103 s | 1,340 s (22 min) | 3.1 GiB |
+| 2^32 | 2,664 s | 774 s | 284 s | 3,722 s (62 min) | 10.7 GiB |
+
+One run each, on a host running other jobs: a run of the same size an hour
+earlier, before the transform's pass kept four twiddle chains and at the
+earlier thresholds, took 735, 288 and 106 s (1,129 s), so the figures are good
+to about a fifth. Quadratic methods would take days at 2^30 bits.
 
 ### Conversions with `double`
 
@@ -536,6 +613,31 @@ digits from 10 up. `gmath_int_to_digits` writes lowercase digits with a leading
   byte-identical, then runs a sample drawn with a fresh seed. Division cases
   whose quotient estimate is too large (Algorithm D's add-back) are selected by
   simulating the estimate, so that rare step is taken 150 times.
+  `tests/corpus/bigint-large.corpus` (`gen_corpus_bigint_large.py`, the same
+  oracle and the same check) holds the operations whose method changes with
+  size at sizes on both sides of each default threshold and well past it:
+  products to 11,000 by 16,000 limbs, quotients of the threshold's length on
+  both sides of it and short quotients of divisors on both sides of
+  `GMI_DIVQ`, digits of values to 8,192 limbs and texts to 70,000 digits, in the
+  radices whose chunk leaves the most and the fewest bits unused.
+* *The subquadratic methods at every size.* `make check-bigint-subquadratic`
+  builds the library with every threshold at its least, the transform capped
+  at 2^7 limbs, its leaves at 2^3 and its quantum at 4 butterflies, so that
+  both corpora go through the transform (cut into pieces of both factors),
+  Newton's division and both divide-and-conquer conversions, in passes and
+  quanta, and runs the bounded-work test under the probe. It must pass, and
+  then fail on each of fourteen planted arithmetic defects (a butterfly's
+  sign, a twiddle's index, the leaves' order, the length's scale, Garner's
+  carry, a dropped top limb, a reciprocal's correction and its assembly, a
+  block quotient's and a truncated quotient's correction, a split's shift, a
+  leaf's leading zero, a reading leaf one digit short, a join of the wrong
+  half), and through the probe only on each of eight passes whose work is
+  under-reported. The tables of the transform are rederived by
+  `tools/gen_ntt_constants.py --check` first.
+* *A second oracle.* GMP, used once as a black box through its public calls,
+  agreed with every product, quotient, remainder, power and conversion both
+  ways at sizes from 1 to 300,000 limbs (it is not a dependency, and nothing
+  of its source was read).
 * *The limit.* Every operation at `max_bits` of 2^30 and one bit past it.
 * *Bounded work.* Every job, stepped with budgets from 1 bit to many quanta,
   reports `spent` inside the bound on every step, reaches the result the
