@@ -10,13 +10,22 @@ import subprocess
 import sys
 import tempfile
 
+from child_limits import cpu_limit, describe
+
+# A CPU limit, not a wall-clock timeout (child_limits.py).  Measured 2026-12-09
+# in the gcc16 image on a 12-thread x86-64 host at load 14 to 23: each plant's
+# test run took up to 15.5 s of CPU (17.2 s wall), each compile under 3 s; the
+# old 60 s wall limit failed at load 28.  60 s of CPU is about four times the
+# largest.
+CHILD_CPU = 60
 
 def command(args, path, environment=None):
     with path.open('w') as out:
         result = subprocess.run(args, stdout=out, stderr=subprocess.STDOUT,
-                                env=environment, timeout=60, check=False)
+                                env=environment, check=False, **cpu_limit(CHILD_CPU))
     if result.returncode not in (0, 1):
-        raise RuntimeError('unexpected status %d: %s\n%s' % (result.returncode, args, path.read_text()[-4000:]))
+        raise RuntimeError('unexpected status %d%s: %s\n%s' % (result.returncode,
+                           describe(result.returncode, CHILD_CPU), args, path.read_text()[-4000:]))
     return result.returncode
 
 

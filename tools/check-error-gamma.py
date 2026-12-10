@@ -6,6 +6,13 @@ import argparse, copy, hashlib, importlib.util, json, os, re, shlex, subprocess,
 from fractions import Fraction as F
 from pathlib import Path
 import error_gamma_reference as r
+from child_limits import cpu_limit, describe
+# A CPU limit, not a wall-clock timeout (child_limits.py).  Measured 2026-12-09
+# in the gcc16 image on a 12-thread x86-64 host at load 14 to 33: the probe's
+# eighteen calls took up to 861 s of CPU (the reference grid; the rest 15 to
+# 411 s), against the old 900 s wall limit; 3600 s is about four times that.
+# The other calls' wall limits are at least 19 times what they took.
+PROBE_CPU=3600
 spec=importlib.util.spec_from_file_location('error_gamma_contract',Path(__file__).with_name('check-long-double-seventeen.py'))
 k=importlib.util.module_from_spec(spec);spec.loader.exec_module(k)
 NAME='error-gamma.json'
@@ -97,9 +104,9 @@ def command_row(cell,mode=0,pc=0,incoming=0,profile=0,native=False):
     return [code,*cell['input'][2:],mode,pc,incoming,profile]
 
 def invoke(probe,rows,work,label):
-    result=subprocess.run([str(probe.resolve())],input=''.join(' '.join(format(v,'x')for v in row)+'\n'for row in rows),text=True,capture_output=True,timeout=900)
+    result=subprocess.run([str(probe.resolve())],input=''.join(' '.join(format(v,'x')for v in row)+'\n'for row in rows),text=True,capture_output=True,**cpu_limit(PROBE_CPU))
     (work/(label+'.json')).write_text(json.dumps({'rows':rows,'actual_exit':result.returncode,'stdout':result.stdout,'stderr':result.stderr},sort_keys=True)+'\n')
-    need(result.returncode==0,'probe execution failed (not defect detection): '+str(result.returncode))
+    need(result.returncode==0,'probe execution failed (not defect detection): '+str(result.returncode)+describe(result.returncode,PROBE_CPU))
     lines=result.stdout.splitlines();need(len(lines)==len(rows)+1 and lines[0].startswith('native '),'probe header/count')
     fields=lines[0].split();return int(fields[1]),int(fields[-1],16),lines[1:]
 

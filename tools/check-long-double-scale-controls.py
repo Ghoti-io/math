@@ -7,7 +7,15 @@ from pathlib import Path
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--probe',required=True,type=Path);ap.add_argument('--work',required=True,type=Path);ap.add_argument('--archive',type=Path);ap.add_argument('--tininess-only',action='store_true');ap.add_argument('--retained-caller',type=Path);args=ap.parse_args()
-    root=Path(__file__).resolve().parent.parent;work=args.work.resolve();work.mkdir(parents=True,exist_ok=True)
+    root=Path(__file__).resolve().parent.parent;work=args.work.resolve()
+    # Every case directory below is created fresh, so a work directory left by
+    # an earlier run is replaced.  Only one this gate made is cleared: it holds
+    # the marker, or (made before the marker was) the external caller object.
+    marker=work/'.long-double-scale-controls'
+    if work.exists() and any(work.iterdir()):
+        if not (marker.exists() or (work/'external-caller.o').exists()):raise SystemExit('long-double scale controls: refusing to clear '+str(work)+', which this gate did not create')
+        shutil.rmtree(work)
+    work.mkdir(parents=True,exist_ok=True);marker.write_text('work directory of check-long-double-scale-controls\n')
     cc=shlex.split(os.environ.get('LONG_DOUBLE_SCALE_CC','cc'));flags=shlex.split(os.environ.get('LONG_DOUBLE_SCALE_FLAGS',''))+['-fno-lto']
     checker=root/'tools/check-long-double-scale.py';abi=root/'tools/check-long-double-scale-abi.py'
     def execute(command,input=None,timeout=180,env=None):

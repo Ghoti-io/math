@@ -9,10 +9,18 @@ from fractions import Fraction as F
 from pathlib import Path
 z=importlib.util.spec_from_file_location('eleven',Path(__file__).with_name('check-long-double-eleven.py'))
 m=importlib.util.module_from_spec(z);z.loader.exec_module(m)
+from child_limits import cpu_limit,describe
+# CPU limits, not wall-clock timeouts (child_limits.py).  Measured 2026-12-09
+# in the gcc16 image on a 12-thread x86-64 host at load 10 to 23: the state
+# grid 76 to 96 s of CPU and the transition grid 421 to 464 s, the same at the
+# commit that set their old 300 s wall limits; 1800 s is about four times the
+# larger.  The other calls' wall limits are at least 19 times what they took.
+GRID_CPU=1800
 
-def probe_run(probe,rows,expected,timeout=180):
-    p=subprocess.run([str(probe)],input=''.join(' '.join(f'{v:x}' for v in r)+'\n' for r in rows),text=True,capture_output=True,timeout=timeout)
-    if p.returncode:raise RuntimeError('state probe exit '+str(p.returncode)+' '+p.stderr)
+def probe_run(probe,rows,expected,timeout=180,cpu=None):
+    limits=cpu_limit(cpu) if cpu else {'timeout':timeout}
+    p=subprocess.run([str(probe)],input=''.join(' '.join(f'{v:x}' for v in r)+'\n' for r in rows),text=True,capture_output=True,**limits)
+    if p.returncode:raise RuntimeError('state probe exit '+str(p.returncode)+(describe(p.returncode,cpu) if cpu else '')+' '+p.stderr)
     lines=p.stdout.splitlines()[1:]
     if len(lines)!=len(rows):raise RuntimeError('state row count')
     for r,e,line in zip(rows,expected,lines,strict=True):
@@ -88,7 +96,7 @@ def states(probe,data):
         for op,a,b in special:
             row=[fmt,op,*a,*b];e=m.special(row)
             for mode in range(4):rows.append([0 if fmt==native else fmt,*row[1:],mode,3,0,0]);answers.append([*e[0],e[1]])
-    count=probe_run(probe,rows,answers,timeout=300)
+    count=probe_run(probe,rows,answers,cpu=GRID_CPU)
     print('eleven state: actual entry flags, exact identities, nonexact modes, malformed/signaling priority and controls',count)
     return count
 
@@ -129,8 +137,8 @@ def transition_states(probe,directory,work):
                             rows.append([callfmt,*c[1:6],mode,pc,incoming,flush]);expected.append(c)
                             label='native'+str(native) if callfmt==0 else 'raw'+str(fmt)
                             counts[label]=counts.get(label,0)+1
-    p=subprocess.run([str(probe)],input=''.join(' '.join(f'{v:x}' for v in r)+'\n' for r in rows),capture_output=True,text=True,timeout=300)
-    if p.returncode:raise RuntimeError('transition probe exit '+str(p.returncode)+' '+p.stderr)
+    p=subprocess.run([str(probe)],input=''.join(' '.join(f'{v:x}' for v in r)+'\n' for r in rows),capture_output=True,text=True,**cpu_limit(GRID_CPU))
+    if p.returncode:raise RuntimeError('transition probe exit '+str(p.returncode)+describe(p.returncode,GRID_CPU)+' '+p.stderr)
     lines=p.stdout.splitlines()[1:]
     if len(lines)!=len(rows):raise RuntimeError('transition row count')
     for row,cell,line in zip(rows,expected,lines,strict=True):transition_result(row,cell,line)
