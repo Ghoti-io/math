@@ -734,34 +734,43 @@ static bool double_integer(double d, uint64_t * m, unsigned * e, bool * negative
   return true;
 }
 
+/* d decoded and measured: what both entry points below need, from one decode,
+ * so the caller that writes the limbs holds the parts the size was taken from.
+ * The parts are set only on GMATH_OK. */
+static GMATH_Result double_measure(double d, uint64_t max_bits, uint64_t * m, unsigned * e, bool * negative, size_t * limbs) {
+  if (max_bits > GMATH_INT_BITS_MAX || !double_integer(d, m, e, negative)) {
+    return GMATH_ERR_INVALID;
+  }
+  uint64_t bits = *m == 0 ? 0 : (uint64_t) bits64(*m) + *e;
+  if (bits > max_bits) {
+    return GMATH_ERR_LIMIT;
+  }
+  *limbs = (size_t) gmi_limbs_for(bits);
+  return GMATH_OK;
+}
+
 GMATH_Result gmath_int_from_double_size(double d, uint64_t max_bits, size_t * out_limbs) {
   uint64_t m;
   unsigned e;
   bool neg;
-  if (out_limbs == NULL || max_bits > GMATH_INT_BITS_MAX || !double_integer(d, &m, &e, &neg)) {
+  if (out_limbs == NULL) {
     return GMATH_ERR_INVALID;
   }
-  uint64_t bits = m == 0 ? 0 : (uint64_t) bits64(m) + e;
-  if (bits > max_bits) {
-    return GMATH_ERR_LIMIT;
-  }
-  *out_limbs = (size_t) gmi_limbs_for(bits);
-  return GMATH_OK;
+  return double_measure(d, max_bits, &m, &e, &neg, out_limbs);
 }
 
 GMATH_Result gmath_int_from_double(double d, uint64_t max_bits, GMATH_IntBuf * out) {
+  uint64_t m;
+  unsigned e;
+  bool neg;
   size_t need;
-  GMATH_Result r = gmath_int_from_double_size(d, max_bits, &need);
+  GMATH_Result r = double_measure(d, max_bits, &m, &e, &neg, &need);
   if (r != GMATH_OK) {
     return r;
   }
   if (!gmi_buf_ok(out, need, zero_int, zero_int, NULL, 0)) {
     return GMATH_ERR_INVALID;
   }
-  uint64_t m;
-  unsigned e;
-  bool neg;
-  double_integer(d, &m, &e, &neg);
   if (need > 0) {
     memset(out->limbs, 0, need * sizeof(GMATH_Limb));
     size_t q = e / 32u;

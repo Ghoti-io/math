@@ -395,6 +395,14 @@ TEST(BigIntInterface, FromDoubleRefusesWhatIsNotAnInteger) {
   EXPECT_EQ(n, 0u);
   EXPECT_EQ(gmath_int_from_double_size(0x1p100, 100, &n), GMATH_ERR_LIMIT);
   EXPECT_EQ(gmath_int_from_double_size(0x1p100, 101, &n), GMATH_OK);
+  // The conversion refuses the same inputs, and leaves its buffer alone.
+  std::vector<uint32_t> v(4, 0xA5A5A5A5u);
+  GMATH_IntBuf o = Buf(v);
+  EXPECT_EQ(gmath_int_from_double(0.5, kNoLimit, &o), GMATH_ERR_INVALID);
+  EXPECT_EQ(gmath_int_from_double(std::nan(""), kNoLimit, &o), GMATH_ERR_INVALID);
+  EXPECT_EQ(gmath_int_from_double(0x1p100, 100, &o), GMATH_ERR_LIMIT);
+  EXPECT_EQ(gmath_int_from_double(0x1p100, 101, nullptr), GMATH_ERR_INVALID);
+  EXPECT_EQ(v, std::vector<uint32_t>(4, 0xA5A5A5A5u));
 }
 
 TEST(BigIntInterface, ZeroIsNeverNegative) {
