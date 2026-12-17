@@ -166,8 +166,16 @@ And exact conversion between decimal and `double` (`ghoti.io/math/decimal.h`):
   nearest when there is a choice.
 * `gmath_radix_to_double` and `gmath_radix_parse` round an integer written in any radix from
   2 to 36 (binary, octal and hexadecimal literals, `parseInt`) the same way.
+* `gmath_decimal_round_fraction` and `gmath_decimal_round_significant` round a `double`'s exact
+  value to 0 to 100 fraction digits or 1 to 101 significant digits, ties to even or away from
+  zero (`toFixed`, `toExponential`, `toPrecision`).
+* `gmath_radix_shortest` gives the shortest digits in any radix from 2 to 36.
 * None of them reads the locale or the rounding mode, allocates, or raises an exception, so the
   same text gives the same bits everywhere. See `documentation/design.md`, "Decimal conversion".
+
+`ghoti.io/math/binary16.h` converts between `double` and IEEE 754 binary16, rounding once.
+`ghoti.io/math/sum.h` gives the exactly rounded sum of any number of values fed one at a time,
+in a fixed-size accumulator the caller owns (`Math.sumPrecise`). Both are integer arithmetic.
 
 Arbitrary-precision integers (`ghoti.io/math/bigint.h`), with what ECMAScript's BigInt needs:
 add, subtract, multiply, divide and remainder (truncating), power, negate, shifts (floor),

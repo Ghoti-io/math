@@ -1,5 +1,5 @@
 # FNV-1a 64 over the little-endian bytes of every result, sin cos tan atan2 exp log pow hypot sqrt floor ceil trunc round rint fabs copysign scalbn frexp ilogb, in corpus order.
-# `hash` and `count` are over all nineteen; each `fn` line is one function alone; sqrt_portable, sqrt_hardware and ldexp are variants, outside the total, that must equal sqrt and scalbn; decimal_parse (bits, flags, bytes consumed) and decimal_shortest (sign, digits, exponent) are outside the total too.
+# `hash` and `count` are over all nineteen; each `fn` line is one function alone; sqrt_portable, sqrt_hardware and ldexp are variants, outside the total, that must equal sqrt and scalbn; decimal_parse (bits, flags, bytes consumed), decimal_shortest, decimal_digits and radix_digits (sign, digits, exponent), sum (result bits) and binary16 (bits, and the double they widen to) are outside the total too.
 # Written by `make corpus-hash-update`; checked by check-corpus-hash, testTrig, testElementary and the cross-target scripts.
 hash f5fa269eb60ee34f
 count 292711
@@ -125,3 +125,7 @@ fn nexttoward 1f53995662b75808 1259
 fn nexttowardf 5833978ff763a5b6 1065
 fn nan cb78d0fe07bedd85 4
 fn nanf 15d7db7531f7b165 4
+fn decimal_digits ea242e39d1580990 6342
+fn radix_digits b2043465e03558f7 8610
+fn sum 2f86ac31e6af8cce 918
+fn binary16 216143238d575f91 9020

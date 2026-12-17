@@ -265,7 +265,7 @@ TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cfla
 # check-symbols is right to reject in a shipping library.
 PRODUCTION_LINK_GATE := $(if $(filter Linux,$(OS_NAME)),check-production-link)
 X87_ROUNDING_GATE := $(if $(filter Linux,$(OS_NAME)),check-x87-rounding)
-TEST_GATES ?= check-four-force-flags check-long-double-dd check-long-double-dd-controls check-strict-build check-long-double-seventeen check-long-double-seventeen-controls check-long-double-eleven check-long-double-eleven-controls check-long-double-nine check-long-double-nine-controls check-long-double-scale check-long-double-scale-controls check-long-double check-long-double-controls check-symbols check-remaining check-error-gamma check-inverse-hyperbolic check-hyperbolic check-log1p-expm1 check-inverse-trig check-grid-cache $(X87_ROUNDING_GATE) $(PRODUCTION_LINK_GATE) check-atan-cache check-atan-bench-controls check-atan-oracle-controls check-atan-controls check-atan-harness check-planted-atan check-atan check-atan-oracle check-positive-difference-bench-controls check-positive-difference-oracle-controls check-positive-difference check-positive-difference-harness check-positive-difference-controls check-planted-positive-difference check-positive-difference-oracle check-currentint-baseline-controls check-currentint-bench-controls check-currentint-link check-currentint-controls check-currentint check-planted-currentint check-currentint-oracle check-currentint-oracle-controls check-nearby-mode-plants check-nearby-link check-nearby check-planted-nearby check-nearby-controls check-nearby-oracle check-nearby-oracle-controls check-ieee-remainder-prior-driver check-ieee-remainder-portable check-ieee-remainder check-planted-ieee-remainder check-ieee-remainder-reference-controls check-ieee-remainder-oracle check-cbrtf-fast-budget check-cbrtf-compat-driver check-cbrtf check-planted-cbrtf check-cbrtf-oracle check-long-scale check-planted-long-scale check-long-scale-oracle check-exponent-domain-driver check-exponent-value check-planted-exponent-value check-exponent-value-oracle check-fraction-split-oracle check-fraction-split check-planted-fraction-split check-aliasing check-stamps check-fp-contract check-edges check-libm check-no-x87 check-gates check-corpus-hash check-planted check-oracle-fresh check-remainder-corpus check-bigint-corpus check-planted-bigint check-bigint-subquadratic check-radix-corpus check-extrema-corpus check-logbase-oracle check-exp2-oracle check-exp2f-oracle check-exp2f-special check-expf-oracle check-expf-special check-logf-oracle check-logf-special check-log10f-oracle check-log10f-special check-hypotf-oracle check-hypotf-special check-atan2f-oracle check-atan2f-special check-budget-optimization check-adjacent-oracle check-adjacent-special check-planted-adjacent check-adjacent-compat-driver check-floatscale-oracle check-floatscale-special check-planted-floatscale check-intround-oracle check-intround-special check-planted-intround check-planted-atanf check-atanf-special check-atanf-compat check-atanf-oracle check-cbrt-oracle check-floatbasic-oracle check-floatbasic-special check-floattrig-oracle check-floattrig-special check-floattrig-wide run-examples check-sanitizer-build
+TEST_GATES ?= check-four-force-flags check-long-double-dd check-long-double-dd-controls check-strict-build check-long-double-seventeen check-long-double-seventeen-controls check-long-double-eleven check-long-double-eleven-controls check-long-double-nine check-long-double-nine-controls check-long-double-scale check-long-double-scale-controls check-long-double check-long-double-controls check-symbols check-remaining check-error-gamma check-inverse-hyperbolic check-hyperbolic check-log1p-expm1 check-inverse-trig check-grid-cache $(X87_ROUNDING_GATE) $(PRODUCTION_LINK_GATE) check-atan-cache check-atan-bench-controls check-atan-oracle-controls check-atan-controls check-atan-harness check-planted-atan check-atan check-atan-oracle check-positive-difference-bench-controls check-positive-difference-oracle-controls check-positive-difference check-positive-difference-harness check-positive-difference-controls check-planted-positive-difference check-positive-difference-oracle check-currentint-baseline-controls check-currentint-bench-controls check-currentint-link check-currentint-controls check-currentint check-planted-currentint check-currentint-oracle check-currentint-oracle-controls check-nearby-mode-plants check-nearby-link check-nearby check-planted-nearby check-nearby-controls check-nearby-oracle check-nearby-oracle-controls check-ieee-remainder-prior-driver check-ieee-remainder-portable check-ieee-remainder check-planted-ieee-remainder check-ieee-remainder-reference-controls check-ieee-remainder-oracle check-cbrtf-fast-budget check-cbrtf-compat-driver check-cbrtf check-planted-cbrtf check-cbrtf-oracle check-long-scale check-planted-long-scale check-long-scale-oracle check-exponent-domain-driver check-exponent-value check-planted-exponent-value check-exponent-value-oracle check-fraction-split-oracle check-fraction-split check-planted-fraction-split check-aliasing check-stamps check-fp-contract check-edges check-libm check-no-x87 check-gates check-corpus-hash check-planted check-oracle-fresh check-remainder-corpus check-bigint-corpus check-planted-bigint check-bigint-subquadratic check-radix-corpus check-number-corpus check-number-locale check-planted-numbers check-extrema-corpus check-logbase-oracle check-exp2-oracle check-exp2f-oracle check-exp2f-special check-expf-oracle check-expf-special check-logf-oracle check-logf-special check-log10f-oracle check-log10f-special check-hypotf-oracle check-hypotf-special check-atan2f-oracle check-atan2f-special check-budget-optimization check-adjacent-oracle check-adjacent-special check-planted-adjacent check-adjacent-compat-driver check-floatscale-oracle check-floatscale-special check-planted-floatscale check-intround-oracle check-intround-special check-planted-intround check-planted-atanf check-atanf-special check-atanf-compat check-atanf-oracle check-cbrt-oracle check-floatbasic-oracle check-floatbasic-special check-floattrig-oracle check-floattrig-special check-floattrig-wide run-examples check-sanitizer-build
 
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
@@ -386,6 +386,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-fp-contract check-edges check-libm check-no-x87 check-gates libver-gen
 .PHONY: oracle-selfcheck bench check-corpus-hash check-planted check-planted-exact check-planted-decimal check-oracle-fresh oracle-build oracle-version oracle-fit oracle-corpus oracle-fresh corpus-hash-update
 .PHONY: check-planted-remainder check-remainder-corpus check-bigint-corpus check-radix-corpus check-planted-bigint check-bigint-subquadratic bench-bigint
+.PHONY: check-number-corpus check-number-locale check-planted-numbers
 .PHONY: check-planted-extrema check-extrema-corpus
 .PHONY: check-planted-logbase check-logbase-oracle oracle-logbase oracle-fit-logbase
 .PHONY: check-planted-exp2 check-exp2-oracle oracle-exp2
@@ -825,7 +826,7 @@ check-corpus-hash: $(HASH_PROBE) ## Fail if the hash over the trig corpus is not
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-corpus-hash.sh $(HASH_PROBE) $(CORPUS_DIR) $(CORPUS_DIR)/trig.hash
 
 corpus-hash-update: $(HASH_PROBE) ## Rewrite tests/corpus/trig.hash from this build (after a deliberate change)
-	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(HASH_PROBE) $(CORPUS_DIR) | awk 'BEGIN{print "# FNV-1a 64 over the little-endian bytes of every result, sin cos tan atan2 exp log pow hypot sqrt floor ceil trunc round rint fabs copysign scalbn frexp ilogb, in corpus order."; print "# `hash` and `count` are over all nineteen; each `fn` line is one function alone; sqrt_portable, sqrt_hardware and ldexp are variants, outside the total, that must equal sqrt and scalbn; decimal_parse (bits, flags, bytes consumed) and decimal_shortest (sign, digits, exponent) are outside the total too."; print "# Written by `make corpus-hash-update`; checked by check-corpus-hash, testTrig, testElementary and the cross-target scripts."} $$1=="math.trig.hash"{print "hash " $$2} $$1=="math.trig.count"{print "count " $$2} $$1 ~ /^math\.[a-z0-9_]+\.hash$$/ && $$1!="math.trig.hash"{split($$1,a,"."); h[a[2]]=$$2; o[++n]=a[2]} $$1 ~ /^math\.[a-z0-9_]+\.count$$/ && $$1!="math.trig.count"{split($$1,a,"."); c[a[2]]=$$2} END{for(i=1;i<=n;i++) print "fn " o[i] " " h[o[i]] " " c[o[i]]}' > $(CORPUS_DIR)/trig.hash
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(HASH_PROBE) $(CORPUS_DIR) | awk 'BEGIN{print "# FNV-1a 64 over the little-endian bytes of every result, sin cos tan atan2 exp log pow hypot sqrt floor ceil trunc round rint fabs copysign scalbn frexp ilogb, in corpus order."; print "# `hash` and `count` are over all nineteen; each `fn` line is one function alone; sqrt_portable, sqrt_hardware and ldexp are variants, outside the total, that must equal sqrt and scalbn; decimal_parse (bits, flags, bytes consumed), decimal_shortest, decimal_digits and radix_digits (sign, digits, exponent), sum (result bits) and binary16 (bits, and the double they widen to) are outside the total too."; print "# Written by `make corpus-hash-update`; checked by check-corpus-hash, testTrig, testElementary and the cross-target scripts."} $$1=="math.trig.hash"{print "hash " $$2} $$1=="math.trig.count"{print "count " $$2} $$1 ~ /^math\.[a-z0-9_]+\.hash$$/ && $$1!="math.trig.hash"{split($$1,a,"."); h[a[2]]=$$2; o[++n]=a[2]} $$1 ~ /^math\.[a-z0-9_]+\.count$$/ && $$1!="math.trig.count"{split($$1,a,"."); c[a[2]]=$$2} END{for(i=1;i<=n;i++) print "fn " o[i] " " h[o[i]] " " c[o[i]]}' > $(CORPUS_DIR)/trig.hash
 	@cat $(CORPUS_DIR)/trig.hash
 
 CHECK_PLANTED_PARTS := check-planted-exact check-planted-decimal check-planted-remainder check-planted-extrema check-planted-logbase check-planted-exp2 check-planted-exp2f check-planted-expf check-planted-logf check-planted-log10f check-planted-hypotf check-planted-atan2f check-planted-cbrt check-planted-floatbasic check-planted-floattrig
@@ -849,7 +850,7 @@ check-planted-decimal: $(OBJ_DIR)/tests/test_decimal.o $(LIBOBJECTS) ## Fail unl
 	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(DEP_LIBS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_decimal.o' PLANT_PROBE_CFLAGS='$(CFLAGS) $(INCLUDE)' \
-	 PLANT_OTHER_OBJS='$(filter-out $(OBJ_DIR)/decimal/%.o,$(LIBOBJECTS))' \
+	 PLANT_OTHER_OBJS='$(filter-out $(OBJ_DIR)/decimal/parse.o $(OBJ_DIR)/decimal/shortest.o,$(LIBOBJECTS))' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-decimal' \
 	 python3 tools/check-planted-decimal.py
 
@@ -1366,6 +1367,45 @@ check-radix-corpus: $(APP_DIR)/testRadix$(EXE_EXTENSION) ## Reproduce the radix-
 	 GMATH_RADIX_CORPUS_DIR=$(BUILD_DIR)/radix-fresh \
 	 LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRadix$(EXE_EXTENSION) --gtest_brief=1 --gtest_filter='RadixCorpus.*' \
 	 || { printf 'check-radix-corpus: FAIL with seed %s\n' "$$seed" >&2; exit 1; }
+
+NUMBER_TESTS := $(APP_DIR)/testDigits$(EXE_EXTENSION) $(APP_DIR)/testSum$(EXE_EXTENSION) $(APP_DIR)/testBinary16$(EXE_EXTENSION)
+
+check-number-corpus: $(NUMBER_TESTS) ## Reproduce the digit, sum and binary16 corpora from exact rationals and check a fresh sample
+	@mkdir -p $(BUILD_DIR)/number-committed $(BUILD_DIR)/number-fresh
+	@python3 tools/oracle/gen_corpus_numbers.py $(BUILD_DIR)/number-committed
+	@for name in decimal_digits radix_digits sum binary16; do \
+	 cmp tests/corpus/$$name.corpus $(BUILD_DIR)/number-committed/$$name.corpus || exit 1; done
+	@seed=$${GMATH_ORACLE_SEED:-$$(date +%s)}; \
+	 printf 'check-number-corpus: fresh seed %s\n' "$$seed"; \
+	 python3 tools/oracle/gen_corpus_numbers.py $(BUILD_DIR)/number-fresh $$seed || exit 1; \
+	 for t in $(NUMBER_TESTS); do \
+	 GMATH_NUMBER_CORPUS_DIR=$(BUILD_DIR)/number-fresh LD_LIBRARY_PATH="$(TEST_LD_PATH)" $$t --gtest_brief=1 --gtest_filter='*Corpus*' \
+	 || { printf 'check-number-corpus: FAIL with seed %s\n' "$$seed" >&2; exit 1; }; done
+
+# A comma-decimal locale is made here rather than hoped for.  The control runs
+# the same tests with the locale missing and requires them to fail, so a test
+# that stopped asking for it cannot pass.
+check-number-locale: $(NUMBER_TESTS) ## Fail unless the number conversions give the same bits under a comma-decimal locale
+ifeq ($(OS_NAME), Linux)
+	@rm -rf $(BUILD_DIR)/locales; mkdir -p $(BUILD_DIR)/locales/none
+	@localedef -i de_DE -f UTF-8 $(BUILD_DIR)/locales/de_DE.UTF-8
+	@for t in $(NUMBER_TESTS); do \
+	 if LOCPATH=$(abspath $(BUILD_DIR)/locales/none) GMATH_REQUIRE_COMMA_LOCALE=1 LD_LIBRARY_PATH="$(TEST_LD_PATH)" \
+	    $$t --gtest_brief=1 --gtest_filter='*CommaDecimalLocale*' >$(BUILD_DIR)/locales/control.log 2>&1; then \
+	   printf 'check-number-locale: %s passed with no comma locale to be had\n' "$$t" >&2; exit 1; fi; \
+	 LOCPATH=$(abspath $(BUILD_DIR)/locales) GMATH_REQUIRE_COMMA_LOCALE=1 LD_LIBRARY_PATH="$(TEST_LD_PATH)" \
+	    $$t --gtest_brief=1 --gtest_filter='*CommaDecimalLocale*' || exit 1; \
+	 printf 'check-number-locale: %s passes under de_DE.UTF-8 and fails without it\n' "$$t"; done
+else
+	@printf 'check-number-locale: skipped (Linux only)\n'
+endif
+
+check-planted-numbers: $(OBJ_DIR)/tests/test_digits.o $(OBJ_DIR)/tests/test_sum.o $(OBJ_DIR)/tests/test_binary16.o $(LIBOBJECTS) ## Fail unless each planted defect in the digit, sum and binary16 code fails its test and the controls pass
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(DEP_LIBS) $(GTEST_FLAGS)' \
+	 PLANT_TEST_OBJ_DIR='$(OBJ_DIR)/tests' PLANT_OBJ_DIR='$(OBJ_DIR)' PLANT_OBJS='$(LIBOBJECTS)' \
+	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-numbers' \
+	 python3 tools/check-planted-numbers.py
 
 check-oracle-fresh: $(APP_DIR)/testTrig$(EXE_EXTENSION) $(APP_DIR)/testElementary$(EXE_EXTENSION) $(APP_DIR)/testBasic$(EXE_EXTENSION) $(APP_DIR)/testDecimal$(EXE_EXTENSION) ## Check a sample drawn now against the oracle (skips loudly without the container)
 	@mkdir -p $(BUILD_DIR); rm -rf $(BUILD_DIR)/oracle-fresh; \

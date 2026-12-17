@@ -165,6 +165,27 @@ static inline int gmath_big_cmp(const gmath_big * a, const gmath_big * b) {
   return 0;
 }
 
+/* a = a + b. */
+static inline bool gmath_big_add(gmath_big * a, const gmath_big * b) {
+  uint64_t carry = 0;
+  size_t n = a->n > b->n ? a->n : b->n;
+  for (size_t i = 0; i < n; ++i) {
+    uint64_t t = (uint64_t) (i < a->n ? a->limb[i] : 0u) +
+                 (i < b->n ? b->limb[i] : 0u) + carry;
+    a->limb[i] = (uint32_t) t;
+    carry = t >> 32;
+  }
+  a->n = n;
+  if (carry != 0) {
+    if (n == GMATH_BIG_LIMBS) {
+      return false;
+    }
+    a->limb[n] = (uint32_t) carry;
+    a->n = n + 1;
+  }
+  return true;
+}
+
 /* a = a - b, which requires a >= b. */
 static inline void gmath_big_sub(gmath_big * a, const gmath_big * b) {
   uint64_t borrow = 0;

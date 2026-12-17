@@ -116,3 +116,9 @@ tests/corpus/long-double-nine.json text eol=lf
 tests/corpus/error-gamma.json text eol=lf
 tests/corpus/bigint.corpus text eol=lf
 tests/corpus/bigint-large.corpus text eol=lf
+
+# The digit, sum and binary16 corpora are compared byte for byte.
+tests/corpus/decimal_digits.corpus text eol=lf
+tests/corpus/radix_digits.corpus text eol=lf
+tests/corpus/sum.corpus text eol=lf
+tests/corpus/binary16.corpus text eol=lf

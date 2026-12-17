@@ -37,6 +37,12 @@
  *
  * The same rounding is given for an integer written in any radix from 2 to 36
  * (::gmath_radix_to_double, ::gmath_radix_parse; "Non-decimal integer text").
+ *
+ * In the other direction a `double` is also written to a given number of
+ * fraction or significant digits (::gmath_decimal_round_fraction,
+ * ::gmath_decimal_round_significant; "Fixed-count decimal digits") and as the
+ * shortest digits in any radix from 2 to 36 (::gmath_radix_shortest;
+ * "Shortest digits in any radix").
  */
 
 #ifndef GHOTI_IO_GMATH_DECIMAL_H
@@ -220,6 +226,123 @@ GMATH_API GMATH_Result gmath_radix_to_double(const char * digits, size_t length,
 GMATH_API GMATH_Result gmath_radix_parse(const char * text, size_t length,
                                          unsigned radix, double * out,
                                          size_t * consumed, unsigned * flags);
+
+/** How a value exactly halfway between two candidates is rounded. */
+typedef enum {
+  /** To the candidate whose last digit is even (IEEE 754, C's `printf`). */
+  GMATH_DECIMAL_TIE_EVEN = 0,
+  /** To the candidate of larger magnitude (ECMAScript's `toFixed` family). */
+  GMATH_DECIMAL_TIE_AWAY = 1
+} GMATH_DecimalTie;
+
+/** The most fraction digits ::gmath_decimal_round_fraction gives. */
+#define GMATH_DECIMAL_MAX_FRACTION 100
+/**
+ * The most significant digits ::gmath_decimal_round_significant gives: one
+ * before the point and 100 after it, in exponential notation.
+ */
+#define GMATH_DECIMAL_MAX_SIGNIFICANT 101
+/** The most digits either gives: 309 integer digits and 100 fraction digits. */
+#define GMATH_DECIMAL_FIXED_MAX_DIGITS 409
+
+/**
+ * A rounded decimal: `(-1)^negative * digits * 10^exponent`.
+ */
+typedef struct GMATH_DecimalDigits {
+  bool negative; ///< The sign bit of the `double`, even when the digits are zero.
+  int exponent;  ///< The power of ten the digits are multiplied by.
+  size_t length; ///< The number of digits, from 1 to ::GMATH_DECIMAL_FIXED_MAX_DIGITS.
+  /** The digits, most significant first, NUL-terminated. */
+  char digits[GMATH_DECIMAL_FIXED_MAX_DIGITS + 1];
+} GMATH_DecimalDigits;
+
+/**
+ * @brief Round the exact value of @p x to @p fraction_digits digits after the
+ * decimal point.
+ *
+ * The digits are those of the integer `n` nearest `|x| * 10^fraction_digits`,
+ * with no leading zero ("0" when `n` is zero) and with its trailing zeros; the
+ * exponent is `-fraction_digits`.  The value rounded is the `double`'s exact
+ * binary value, not a shorter decimal that reads back to it: 1.005 is slightly
+ * below 1.005, so it rounds to 1.00 under either tie rule.
+ *
+ * ECMAScript's `toFixed` is this with ::GMATH_DECIMAL_TIE_AWAY, for `|x|`
+ * below 10^21; its sign is written when `x < 0`, so not for a negative zero.
+ *
+ * @param x               A finite `double`.
+ * @param fraction_digits From 0 to ::GMATH_DECIMAL_MAX_FRACTION.
+ * @param tie             How an exact halfway case is rounded.
+ * @param out             Receives the digits, only on success.
+ * @return ::GMATH_OK; ::GMATH_ERR_INVALID for a NULL @p out, an infinity, a
+ *         NaN, a count out of range or an unknown @p tie.
+ */
+GMATH_API GMATH_Result gmath_decimal_round_fraction(double x,
+                                                    unsigned fraction_digits,
+                                                    GMATH_DecimalTie tie,
+                                                    GMATH_DecimalDigits * out);
+
+/**
+ * @brief Round the exact value of @p x to @p significant_digits significant
+ * digits.
+ *
+ * There are exactly @p significant_digits digits, trailing zeros included, and
+ * the first is not '0' unless @p x is zero, when all are and the exponent is
+ * `1 - significant_digits`.  In every case the power of ten of the first digit
+ * is `exponent + length - 1`, which is ECMAScript's `e`: `toPrecision(p)` is
+ * this with @p significant_digits `p`, and `toExponential(f)` with `f + 1`,
+ * both with ::GMATH_DECIMAL_TIE_AWAY.
+ *
+ * @param x                  A finite `double`.
+ * @param significant_digits From 1 to ::GMATH_DECIMAL_MAX_SIGNIFICANT.
+ * @param tie                How an exact halfway case is rounded.
+ * @param out                Receives the digits, only on success.
+ * @return As ::gmath_decimal_round_fraction.
+ */
+GMATH_API GMATH_Result gmath_decimal_round_significant(
+    double x, unsigned significant_digits, GMATH_DecimalTie tie,
+    GMATH_DecimalDigits * out);
+
+/** The most digits a shortest spelling of a `double` needs in any radix. */
+#define GMATH_RADIX_SHORTEST_MAX_DIGITS 55
+
+/**
+ * A finite `double` in radix `r`: `(-1)^negative * digits * r^exponent`, with
+ * the digits read in radix `r`.
+ */
+typedef struct GMATH_RadixDigits {
+  bool negative; ///< The sign bit of the `double`, so -0 is negative.
+  int exponent;  ///< The power of the radix the digits are multiplied by.
+  size_t length; ///< The number of digits, from 1 to ::GMATH_RADIX_SHORTEST_MAX_DIGITS.
+  /**
+   * @brief The digits `0` to `9` and `a` to `z`, most significant first,
+   * NUL-terminated.
+   *
+   * No leading zero and no trailing zero, except that zero is the one digit
+   * "0" with an exponent of 0.
+   */
+  char digits[GMATH_RADIX_SHORTEST_MAX_DIGITS + 1];
+} GMATH_RadixDigits;
+
+/**
+ * @brief The shortest digits in radix @p radix that round to @p x.
+ *
+ * ::gmath_decimal_shortest in any radix: of all numbers written in that radix
+ * that round to @p x (to nearest, ties to even), one with the fewest
+ * significant digits; of those, the one closest to @p x; and of two equally
+ * close, the one whose digits form an even integer (in an odd radix that is not
+ * the same as an even last digit).  This is the form ECMA-262 recommends for
+ * `Number.prototype.toString(radix)` (Number::toString); how it is spelled,
+ * with a point, zeros or an exponent, is the caller's.  In radix 10 the result
+ * is ::gmath_decimal_shortest's.
+ *
+ * @param x     A finite `double`.
+ * @param radix From 2 to 36.
+ * @param out   Receives the digits, only on success.
+ * @return ::GMATH_OK; ::GMATH_ERR_INVALID for a NULL @p out, an infinity, a
+ *         NaN or a radix out of range.
+ */
+GMATH_API GMATH_Result gmath_radix_shortest(double x, unsigned radix,
+                                            GMATH_RadixDigits * out);
 
 #ifdef __cplusplus
 }

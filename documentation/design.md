@@ -331,7 +331,9 @@ end are `4m`, `4m + 2` and `4m - 2` (or `4m - 1`) times `2^(e-2)`.
 
 Not provided: hexadecimal floating point (an integer in any radix is, in "Non-decimal integer
 text" below), the spelling of infinity and NaN, digit separators, and
-any formatting of the digits (`1e23` against `1.0E+23` is the caller's). A format stricter than
+any formatting of the digits (`1e23` against `1.0E+23` is the caller's). Digits to a given count
+are in "Fixed-count decimal digits" below, and shortest digits in other radices in "Shortest
+digits in any radix". A format stricter than
 the shared grammar (JSON forbids `+1`, `.5` and `01`) checks its own rule.
 
 ## Arbitrary-precision integers
@@ -698,6 +700,102 @@ exact.
   the reference's.
 * *Fresh sample.* `make check-radix-corpus` regenerates the committed corpus,
   requires it byte-identical, and runs a sample drawn with a fresh seed.
+
+## Fixed-count decimal digits
+
+**Status:** built, with the gates under "Number conversion gates" below.
+
+`gmath_decimal_round_fraction` and `gmath_decimal_round_significant` (`decimal.h`,
+`src/decimal/digits.c`): a `double`'s exact value rounded to a number of fraction digits (0 to
+100) or of significant digits (1 to 101). They are what `toFixed`, `toExponential` and
+`toPrecision` need (ECMA-262, the 2026 edition, 21.1.3).
+
+* *Why 101.* `toExponential(100)` has one digit before the point and 100 after it.
+* *Ties.* The caller chooses: to even, as IEEE 754 and C's `printf` round, or away from zero,
+  which ECMAScript's "if there are two such n, pick the larger" means for a magnitude. The value
+  rounded is the binary value, so a halfway case exists only where the `double` is exactly
+  halfway: 2.5 is, 1.005 is not.
+* *Method.* `m * 2^e` is the integer `m << e` for `e >= 0`, and `m * 5^-e / 10^-e` for `e < 0`.
+  That integer has at most 2,547 bits, so it fits the fixed integer of `bignum.h`; its digits are
+  the exact decimal expansion (at most 767 significant digits), and rounding is a rounding of
+  that digit string. There is one path and nothing is approximated, so there is no fast tier to
+  keep equal to a slow one.
+* *Result.* `GMATH_DecimalDigits` holds digits and a power of ten in a fixed array of 409
+  characters, the 309 integer digits of the largest `double` and 100 fraction digits, so no
+  buffer is too small and nothing is allocated. `negative` is the sign bit even when the digits
+  are zero; a format that writes a sign only when `x < 0` tests `x` itself.
+
+## Shortest digits in any radix
+
+**Status:** built, with the gates under "Number conversion gates" below.
+
+`gmath_radix_shortest` (`decimal.h`, `src/decimal/radix_shortest.c`): `gmath_decimal_shortest`
+in radix 2 to 36, for `Number.prototype.toString(radix)`.
+
+* *The contract.* ECMA-262 (Number::toString) requires the fewest digits `s` with
+  `s * radix^(n - k)` rounding to the value, leaves the last digit open, and recommends the
+  closest such `s`, then the even one. The recommendation is followed, so there is one answer
+  and radix 10 agrees with `gmath_decimal_shortest`.
+* *Parity.* "Even" is a property of the integer `s`. In an odd radix that is the parity of the
+  sum of the digits, not of the last one. The case is reachable: one half is exactly midway
+  between two candidates of every length in radix 3.
+* *Method.* Free-format digit generation (Steele and White 1990; Burger and Dybvig 1996) with
+  exact integers: the value and the two midpoint distances over a common denominator, scaled by a
+  power of the radix, one digit per step until the digits, or the digits with the last raised,
+  lie inside the midpoints.
+* *Length.* `k` digits separate neighbouring doubles once `radix^(k-1)` passes `2^53.42`, so 55
+  holds every radix.
+* *Other engines.* V8's strings in radices that are not powers of two often do not read back to
+  the value (it computes them in floating point), so they are not a reference here.
+
+## binary16
+
+**Status:** built, with the gates under "Number conversion gates" below.
+
+`gmath_binary16_from_double` and `gmath_binary16_to_double` (`binary16.h`,
+`src/elementary/binary16.c`), for `Math.f16round`, `Float16Array` and `DataView`. Rounding is once,
+from all 53 bits, ties to even: going through binary32 first rounds twice, and ECMA-262 gives
+the value where that differs. Both directions are bit operations. No flags are returned, since no
+caller asked which conversions were inexact. A NaN keeps its sign and leading payload bits and
+becomes quiet, as IEEE 754's format conversion does.
+
+## Exact summation
+
+**Status:** built, with the gates under "Number conversion gates" below.
+
+`GMATH_Sum`, `gmath_sum_init`, `gmath_sum_add` and `gmath_sum_result` (`sum.h`,
+`src/elementary/sum.c`): the exactly rounded sum of a stream of doubles, for `Math.sumPrecise`.
+
+* *The number held.* A fixed-point number whose bit 0 is 2^-1074, in 68 signed 64-bit words
+  spaced 32 bits apart. Every finite `double` is added exactly, to three words. The width covers
+  2^64 values of the largest magnitude, far past the 2^53 - 1 ECMAScript allows.
+* *Carries.* Each addition changes a word by less than 2^32, so carries are propagated only
+  every 2^30 additions, and again on a copy when a result is taken.
+* *Rounding.* The magnitude's top 53 bits, the next bit and whether anything below is set, ties
+  to even. A total below 2^-1021 is exact. A total that rounds to 2^1024 is an infinity; an
+  intermediate total of any size is not.
+* *Special values* are kept as flags, and follow `Math.sumPrecise`: see `sum.h`. An empty sum is
+  -0.
+* *Shape.* The accumulator is public so that a caller can place it without an allocation; it
+  holds no pointer. Its members are the library's. All zero bytes is the empty sum.
+
+## Number conversion gates
+
+These cover the four sections above.
+
+* *The oracle.* `tools/oracle/gen_corpus_numbers.py` writes `decimal_digits.corpus`,
+  `radix_digits.corpus`, `sum.corpus` and `binary16.corpus` from exact rational arithmetic, and
+  checks each there against a second implementation in Python's standard library (`decimal`,
+  `%.*f` and `%.*e`; `repr` and `float(Fraction)`; `math.fsum`; `struct`'s `e` format). The tests
+  require equality. `make check-number-corpus` requires the committed files byte-identical and
+  runs a sample drawn with a fresh seed.
+* *Exhaustive.* `testBinary16` widens all 65,536 binary16 values and rounds every midpoint
+  between neighbours, and the doubles on each side of it, in both signs.
+* *Locale and environment.* `make check-number-locale` compiles a comma-decimal locale and runs
+  the corpora under it, and requires the same tests to fail when the locale is absent. The tests
+  also run in all four rounding modes and require that no exception is raised.
+* *Cross-target hash.* All four are in the corpus hash, outside its total.
+* *Planted defects.* `make check-planted-numbers`.
 
 ## Exact binary remainder
 

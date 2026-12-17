@@ -37,13 +37,16 @@
  * only, which the gates use to show that the variant check can fail.
  */
 #include <ghoti.io/math/basic.h>
+#include <ghoti.io/math/binary16.h>
 #include <ghoti.io/math/decimal.h>
+#include <ghoti.io/math/sum.h>
 #include <ghoti.io/math/elementary.h>
 
 #include <float.h>
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../tests/corpus_hash.h"
@@ -374,6 +377,95 @@ static int hash_decimal(const char * dir, const char * fn, int parse, uint64_t *
     (*c)++;
   }
   fclose(fp);
+  return 0;
+}
+
+/*
+ * The fixed-count decimal digits, the shortest radix digits, the exact sum and
+ * the binary16 conversion, each over its own corpus and outside the total: a
+ * digit result hashed as its sign, digits and exponent, a sum as its bits, a
+ * binary16 conversion as the two bytes and the bits widening them gives.
+ */
+static uint64_t hash_digits(uint64_t h, int negative, const char * digits, size_t length, int exponent) {
+  h = gmath_fnv_u64(h, negative ? 1u : 0u);
+  for (size_t i = 0; i < length; i++) {
+    h = gmath_fnv_u64(h, (uint64_t)(unsigned char)digits[i]);
+  }
+  return gmath_fnv_u64(h, (uint64_t)(int64_t)exponent);
+}
+
+static int hash_numbers(const char * dir) {
+  static const char * const names[4] = {"decimal_digits", "radix_digits", "sum", "binary16"};
+  for (int k = 0; k < 4; k++) {
+    char path[4096];
+    if (snprintf(path, sizeof path, "%s/%s.corpus", dir, names[k]) >= (int)sizeof path) {
+      fprintf(stderr, "corpus-hash: path too long\n");
+      return 2;
+    }
+    FILE * fp = fopen(path, "r");
+    if (!fp) {
+      fprintf(stderr, "corpus-hash: cannot open %s\n", path);
+      return 2;
+    }
+    uint64_t h = GMATH_FNV_BASIS;
+    unsigned long c = 0;
+    int bad = 0;
+    while (!bad && fgets(decimal_line, sizeof decimal_line, fp)) {
+      size_t len = strlen(decimal_line);
+      if (len == 0 || decimal_line[len - 1] != '\n') {
+        bad = 1;
+        break;
+      }
+      if (k == 0) {
+        char mode = 0;
+        unsigned count = 0;
+        int tie = 0;
+        uint64_t u = 0;
+        GMATH_DecimalDigits d;
+        if (sscanf(decimal_line, "%c %u %d %" SCNx64, &mode, &count, &tie, &u) != 4) {
+          bad = 1;
+          break;
+        }
+        GMATH_Result r = mode == 'f'
+            ? gmath_decimal_round_fraction(double_of(u), count, (GMATH_DecimalTie)tie, &d)
+            : gmath_decimal_round_significant(double_of(u), count, (GMATH_DecimalTie)tie, &d);
+        h = r == GMATH_OK ? hash_digits(h, d.negative, d.digits, d.length, d.exponent) : gmath_fnv_u64(h, 0xdeadull);
+      } else if (k == 1) {
+        unsigned radix = 0;
+        uint64_t u = 0;
+        GMATH_RadixDigits d;
+        if (sscanf(decimal_line, "%u %" SCNx64, &radix, &u) != 2) {
+          bad = 1;
+          break;
+        }
+        h = gmath_radix_shortest(double_of(u), radix, &d) == GMATH_OK
+            ? hash_digits(h, d.negative, d.digits, d.length, d.exponent) : gmath_fnv_u64(h, 0xdeadull);
+      } else if (k == 2) {
+        GMATH_Sum sum;
+        double out = 0;
+        gmath_sum_init(&sum);
+        const char * at = strchr(decimal_line, ' '); /* the first word is the reference's result */
+        while (at) {
+          gmath_sum_add(&sum, double_of((uint64_t)strtoull(at + 1, NULL, 16)));
+          at = strchr(at + 1, ' ');
+        }
+        gmath_sum_result(&sum, &out);
+        h = gmath_fnv_double(h, out);
+      } else {
+        uint16_t half = gmath_binary16_from_double(double_of((uint64_t)strtoull(decimal_line, NULL, 16)));
+        h = gmath_fnv_u64(h, half);
+        h = gmath_fnv_double(h, gmath_binary16_to_double(half));
+      }
+      c++;
+    }
+    fclose(fp);
+    if (bad) {
+      fprintf(stderr, "corpus-hash: bad line in %s\n", path);
+      return 2;
+    }
+    printf("math.%s.hash  %016" PRIx64 "\n", names[k], h);
+    printf("math.%s.count  %lu\n", names[k], c);
+  }
   return 0;
 }
 
@@ -770,6 +862,7 @@ int main(int argc, char ** argv) {
       }
     }
   }
+  if (hash_numbers(argv[1])) status = 1;
   if (hash_inverse_trig(argv[1])) status = 1;
   if (hash_log1p_expm1(argv[1])) status = 1;
   if (hash_hyperbolic(argv[1])) status = 1;
