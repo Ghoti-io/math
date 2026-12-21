@@ -21,7 +21,9 @@
 /**
  * @file
  *
- * gmath_exp, gmath_log and gmath_pow.
+ * gmath_pow, the float exponentials and logarithms, gmath_exp2, gmath_log2 and
+ * gmath_log10, and the kernels they share.  gmath_exp and gmath_log, which are
+ * correctly rounded, are in exp_log.c.
  *
  * Written from the published algorithms, not from any library's source:
  *
@@ -142,38 +144,6 @@ static inline double scale_slow(double y, int k) {
     double s = gmath_double((uint64_t)(k + 1000 + 1023) << 52);
     return (y * s) * 0x1p-1000;
   }
-  return y * gmath_double((uint64_t)(k + 1023) << 52);
-}
-
-static double exp_slow(double x) {
-  uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
-  if (ab > GMATH_INF_BITS) {
-    return gmath_nan_of(x);
-  }
-  if (ab == GMATH_INF_BITS) {
-    return x > 0 ? x : 0.0;
-  }
-  if (x > GMATH_EXP_CERTAIN_OVER) {
-    return gmath_overflow(0);
-  }
-  if (x < GMATH_EXP_CERTAIN_UNDER) {
-    return gmath_underflow(0);
-  }
-  int k;
-  double y = exp_core(x, 0.0, 0, &k);
-  return scale_slow(y, k);
-}
-
-double gmath_exp(double x) {
-  uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
-  if (ab >= gmath_bits(GMATH_EXP_FAST_LIMIT)) {
-    return exp_slow(x);
-  }
-  if (ab < gmath_bits(GMATH_EXP_TINY)) {
-    return 1.0 + x;
-  }
-  int k;
-  double y = exp_core(x, 0.0, 0, &k);
   return y * gmath_double((uint64_t)(k + 1023) << 52);
 }
 
@@ -393,56 +363,6 @@ static inline uint64_t log_normalize(uint64_t xb, int * adj) {
     *adj = -52;
   }
   return xb;
-}
-
-/*
- * log x = e ln2 + t + log1p z, x = 2^e m, z = c m - 1 (see log_front).
- *
- *   A    = e ln2_hi + t_hi          exact: ln2_hi has 41 bits, t_hi is a multiple of 2^-41, |e| < 2^11
- *   (s, c1) = FastTwoSum(A, zh)     s + c1 = A + zh exactly (|A| >= |zh| unless A = 0)
- *   q    = z^2 P(z)                 log1p z - z, P of degree 5 fitted to be accurate relative to z
- *   tail = (e ln2_lo + t_lo + zl) + c1 + q
- *   log x = s + tail                the only rounding of the size of the result
- *
- * Error budget (measured, not proved; the contract is 1 ulp): the last addition is 0.5 ulp. Everything
- * else is in the tail, which is at most 2^-7 of the result unless A = 0, where the result is z + q
- * and q is at most 2^-8 z: its roundings are 2^-53 of that (below 2^-60 of the result), the
- * polynomial is accurate to 2^-60.4 of z, and zh + zl is c m - 1 to 2^-106.  The worst result is
- * therefore within about 0.502 ulp (0.5048 over the corpus, which holds inputs chosen to expose a
- * coefficient).  The rows around 1 have c = 1, so x near 1 loses nothing to cancellation.
- */
-double gmath_log(double x) {
-  uint64_t xb = gmath_bits(x);
-  int adj = 0;
-  if (xb - 0x0010000000000000ull >= GMATH_INF_BITS - 0x0010000000000000ull) {
-    /* not a positive normal finite number */
-    if ((xb & GMATH_ABS_MASK) > GMATH_INF_BITS) {
-      return gmath_nan_of(x);
-    }
-    if ((xb & GMATH_ABS_MASK) == 0) {
-      return gmath_div_by_zero(GMATH_SIGN_BIT);
-    }
-    if (xb & GMATH_SIGN_BIT) {
-      return gmath_invalid();
-    }
-    if (xb == GMATH_INF_BITS) {
-      return x;
-    }
-    xb = log_normalize(xb, &adj);
-  }
-  int e;
-  double zh, zl;
-  const double * row = log_front(xb, &e, &zh, &zl);
-  e += adj;
-  const double * p = gmath_log_poly;
-  double z2 = zh * zh;
-  double z4 = z2 * z2;
-  double q = z2 * (((p[0] + p[1] * zh) + (p[2] + p[3] * zh) * z2) + (p[4] + p[5] * zh) * z4);
-  double ed = gmath_small_int(e);
-  double a = ed * GMATH_LN2_HI + row[1];
-  gmath_pair sc = gmath_fast_two_sum(a, zh);
-  double tail = ((ed * GMATH_LN2_LO + row[2]) + zl) + sc.lo;
-  return sc.hi + (tail + q);
 }
 
 /*

@@ -254,10 +254,9 @@ TEST(ElementaryTables, LogRowsAreMinusLogOfTheirMultiplier) {
 }
 
 TEST(ElementaryTables, LogPolynomialsOverTheirRange) {
-  // log1p z = z + z^2 P(z) (log), and z - z^2/2 + z^3 R(z) (pow), -2^-8 <= z <= 2^-7.
-  const double* p = gmath_log_poly;
+  // log1p z = z - z^2/2 + z^3 R(z) (pow), -2^-8 <= z <= 2^-7.
   const double* r = gmath_log_dd_poly;
-  double worst = 0.0, worst_dd = 0.0;
+  double worst_dd = 0.0;
   for (int i = -1000; i <= 1000; i++) {
     double z = (i < 0 ? 0x1p-8 : 0x1p-7) * 1.01 * i / 1000.0;
     if (z == 0.0) {
@@ -266,11 +265,6 @@ TEST(ElementaryTables, LogPolynomialsOverTheirRange) {
     DD one_z = Add(DD{1.0, 0.0}, DD{z, 0.0});
     DD lg = LogSeries(one_z);
     double z2 = z * z, z4 = z2 * z2;
-    double q = z2 * (((p[0] + p[1] * z) + (p[2] + p[3] * z) * z2) + (p[4] + p[5] * z) * z4);
-    // relative to z: the polynomial of log is accurate relative to z
-    DD qwant = Sub(lg, DD{z, 0.0});
-    double e1 = std::fabs(q - (qwant.hi + qwant.lo)) / std::fabs(z);
-    worst = std::fmax(worst, e1);
     double poly = ((r[0] + r[1] * z) + (r[2] + r[3] * z) * z2) + ((r[4] + r[5] * z) + r[6] * z2) * z4;
     double t = (z * z2) * poly;
     // log1p z - z + z^2/2 against z^3 R(z), relative to z (the part that is double)
@@ -279,9 +273,7 @@ TEST(ElementaryTables, LogPolynomialsOverTheirRange) {
     double e2 = std::fabs(t - (rest.hi + rest.lo)) / std::fabs(z);
     worst_dd = std::fmax(worst_dd, e2);
   }
-  std::printf("  log polynomial: worst error relative to z 2^%.1f; pow's cubic term: 2^%.1f\n", std::log2(worst),
-      std::log2(worst_dd));
-  EXPECT_LT(worst, 0x1p-58);
+  std::printf("  pow's cubic term: worst error relative to z 2^%.1f\n", std::log2(worst_dd));
   EXPECT_LT(worst_dd, 0x1p-66);
 }
 

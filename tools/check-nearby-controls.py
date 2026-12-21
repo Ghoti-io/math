@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import corpus_hash_file
 from nearby_reference import payloads,coverage,bits
 spec=importlib.util.spec_from_file_location('nearby_checker',Path(__file__).with_name('check-nearby.py'));checker=importlib.util.module_from_spec(spec);spec.loader.exec_module(checker)
 
@@ -44,7 +45,7 @@ def main():
      wanted[name]=('%016x'%h,str(n))
     hashes=dict(re.findall(r'^math\.(\w+)\.hash[ \t]+([0-9a-f]+)$',r.stdout,re.M));counts=dict(re.findall(r'^math\.(\w+)\.count[ \t]+([0-9]+)$',r.stdout,re.M))
     got={key:(h,counts.get(key)) for key,h in hashes.items() if key!='trig'}
-    if r.returncode or got!=wanted or hashes.get('trig')!='f5fa269eb60ee34f' or counts.get('trig')!='292711':raise RuntimeError('fresh complete80-function numerical overlay differs')
+    if r.returncode or got!=wanted or (hashes.get('trig'),counts.get('trig'))!=corpus_hash_file.aggregate():raise RuntimeError('fresh complete80-function numerical overlay differs')
   print('nearby fresh complete population/widening/path/unit/80-set overlay pass');return
  for width,name in [(64,'nearbyint'),(32,'nearbyintf')]:
   words={int(line.split()[0],16) for line in data[name+'-special.corpus'].splitlines() if not line.startswith('#')}

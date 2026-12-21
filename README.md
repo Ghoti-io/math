@@ -53,10 +53,11 @@ Every other finite nonzero input requires inexact, including other exact cubes.
 General correct rounding and directed numerical accuracy are not promised.
 
 
-`gmath_sin`, `gmath_cos`, `gmath_tan`, `gmath_atan2`, `gmath_exp`, `gmath_log`, `gmath_pow` and
-`gmath_hypot` on `double` (`ghoti.io/math/elementary.h`): within 1 ulp of the true value
-(measured at most 0.57 ulp, apart from results in the subnormal range of `exp`, `pow` and
-`hypot`, which are rounded twice and are within 0.75), the same bits on every target, using
+`gmath_exp` and `gmath_log` on `double` (`ghoti.io/math/elementary.h`) are correctly rounded:
+the double nearest to the exact value, ties to even, for every argument. `gmath_sin`,
+`gmath_cos`, `gmath_tan`, `gmath_atan2`, `gmath_pow` and `gmath_hypot` are within 1 ulp of the
+true value (measured at most 0.57 ulp, apart from results in the subnormal range of `pow` and
+`hypot`, which are rounded twice and are within 0.75). All give the same bits on every target, using
 IEEE operations in a fixed order and integer arithmetic, with the special values and exceptions
 of C99 Annex F.
 
@@ -81,10 +82,9 @@ tininess after rounding, as documented in `basic.h` and `documentation/design.md
   provably as good, Payne-Hanek otherwise), so a huge argument near a multiple of pi/2 is as
   accurate as any other. The reduced argument is looked up in a 16 KB table (sin, cos, tan and
   cot of its leading six bits) and corrected by a short polynomial in double.
-* `exp`: Tang's table of 2^(j/128) as double-doubles, a reduction of the argument by a split
-  ln2/128, a cubic-times-r^2 polynomial.
-* `log`: Tang's table of 128 short multipliers (so that `c m - 1` is formed exactly in two parts),
-  with the two rows around 1 holding `c = 1` so that `log` near 1 keeps its relative accuracy.
+* `exp` and `log`: Tang's table-driven reductions in double with a proven error bound and a
+  rounding test, and a 256-bit evaluation for the few arguments the test cannot decide
+  (`documentation/design.md`).
 * `pow`: `exp(y log x)` with the logarithm as a double-double accurate to 2^-67, so a result
   that is exactly representable (`3^5`, `2^-1074`) is returned exactly.
 * `atan2`: the octant reflection added in a double-double to a table-driven arctangent of the
@@ -245,7 +245,8 @@ SKIPPED. `make check-planted` builds the library with a coefficient perturbed, a
 reduction branch skipped, a table entry changed and some hundreds of other defects and requires each to fail.
 `make oracle-fit` regenerates the reduction constants and the tables and
 polynomials (`src/elementary/trig_tables.h`, `trig_kernel_table.h`, `explog_tables.h`,
-`atan2_table.h`, `hypot_table.h`); `make oracle-corpus` and
+`atan2_table.h`, `hypot_table.h`; `cr_constants.h` comes from `tools/oracle/gen_cr_constants.py`,
+which needs no image); `make oracle-corpus` and
 `make corpus-hash-update` regenerate the corpus and its hash after a deliberate
 change.
 

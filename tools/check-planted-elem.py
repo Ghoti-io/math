@@ -10,15 +10,18 @@
 # published by the Free Software Foundation.
 """Show that the atan2/exp/log/pow/hypot checks fail on planted defects (CAP-1).
 
-The companion of check-planted.py for src/elementary/explog.c, atan2.c and
-hypot.c.  A test that has never been seen to fail may measure nothing.  For
+The companion of check-planted.py for src/elementary/exp_log.c, explog.c,
+atan2.c and hypot.c.  A test that has never been seen to fail may measure nothing.  For
 each defect below, this builds a copy of src/elementary with one literal
 replacement applied (the replacement must match exactly once and must change
 the file), links the copy with testElementary's object, and requires the check
 named for it to fail.  The unplanted copy is the control: it must pass, which is
 what makes a failure mean the defect and not the build.
 
-Five families:
+Six families:
+
+  rounding a defect in a path of the correctly rounded functions, caught by
+           testCorrect_rounding (the planted sources are compiled into it)
 
   oracle   a defect that the accuracy check must catch (Elementary.
            CorpusIsWithinOneUlp): a coefficient or table entry wrong by more
@@ -42,8 +45,8 @@ What is NOT planted, and why (story 4).  Every defect that moves a result by
 less than a rounding for all but a vanishing share of inputs is invisible to any
 test that runs the function, however many inputs it has, and is accepted:
 
-  - the high-order polynomial coefficients: exp's c1 .. c3 (weights r^3 .. r^5,
-    r <= 2.7e-3), log's P3 .. P5, pow's R1 up, R2 down and R3 .. R6, the arctangent's direct
+  - the high-order polynomial coefficients: the exp kernel's c1 .. c3 (weights
+    r^3 .. r^5, r <= 2.7e-3), pow's R1 up, R2 down and R3 .. R6, the arctangent's direct
     P3 .. P6 and the Taylor coefficients G3 .. G8 of the rows.  One unit in the last
     place of such a coefficient moves a result by 2^-80 of itself or less, and
     changes a correctly rounded result for about one argument in 2^27 or fewer.
@@ -56,6 +59,10 @@ test that runs the function, however many inputs it has, and is accepted:
     and are as invisible as G6.  A coefficient that is wrong by
     more than that is planted, with the size at which the accuracy check sees
     it (a few times 2^-57 of the result)
+  - one unit in the last place of the exp kernel's c0: the kernel serves pow,
+    exp2 and expf, where such a change moves a result by at most 2^-71 of itself
+    before rounding, and no argument of theirs in the corpus shows it.  A c0
+    wrong by 2^-36 is planted
   - the "lo" columns of the tables (exp's 2^(j/128) low parts, log's t_lo, the
     arctangent's atan F lo) by one unit in the last place: each is a rounding
     correction of about 2^-54 of the value, so one ulp of it is 2^-107.  A
@@ -94,9 +101,11 @@ from pathlib import Path
 SRC = Path("src/elementary")
 CORPUS = Path("tests/corpus")
 ORACLE_TEST = "Elementary.CorpusIsWithinOneUlp"
-SOURCES = ("elem_common.h", "explog.c", "explog_tables.h", "logbase_constants.h", "atan2.c", "atan2_table.h", "hypot.c", "hypot_table.h", "sqrt_impl.h")
-OBJECTS = ("explog", "atan2", "hypot")
+SOURCES = ("elem_common.h", "exp_log.c", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "explog.c", "explog_tables.h", "logbase_constants.h", "atan2.c", "atan2_table.h", "hypot.c", "hypot_table.h", "sqrt_impl.h")
+OBJECTS = ("exp_log", "explog", "atan2", "hypot")
 TABLE_TEST = "tests/unit/test_elementary_tables.cpp"
+ROUNDING_TEST = "tests/unit/test_correct_rounding.cpp"
+INCLUDED = {TABLE_TEST: ("atan2.c", "explog.c", "hypot.c"), ROUNDING_TEST: ("exp_log.c",)}
 
 failures = []
 lock = threading.Lock()
@@ -213,7 +222,6 @@ def rel(bits):
 # ...), and the accuracy bound is 2^-57 or so of the result above the measured
 # worst, so each delta below is several times that.
 EXP_C = [("c0", 0, rel(36)), ("c1", 1, rel(26)), ("c2", 2, rel(18)), ("c3", 3, rel(10))]
-LOG_P = [("P0", 0, rel(44)), ("P1", 1, rel(37)), ("P2", 2, rel(30)), ("P3", 3, rel(23)), ("P4", 4, rel(16)), ("P5", 5, rel(9))]
 LOG_R = [("R0", 0, rel(40)), ("R1", 1, rel(33)), ("R2", 2, rel(26)), ("R3", 3, rel(19)), ("R4", 4, rel(12)), ("R5", 5, rel(6)), ("R6", 6, rel(2))]
 ATAN_P = [("P0", 0, rel(45)), ("P1", 1, rel(39)), ("P2", 2, rel(33)), ("P3", 3, rel(27)), ("P4", 4, rel(21)), ("P5", 5, rel(15)), ("P6", 6, rel(9))]
 ATAN_G = [("G1", 2, rel(44)), ("G2", 3, rel(37)), ("G3", 4, rel(30)), ("G4", 5, rel(23)), ("G5", 6, rel(16)), ("G6", 7, rel(9)), ("G7", 8, rel(2))]
@@ -224,11 +232,6 @@ ATAN_G = [("G1", 2, rel(44)), ("G2", 3, rel(37)), ("G3", 4, rel(30)), ("G4", 5, 
 # gen_corpus_elem.py, WITNESSES).  Built lazily: it reads the generated headers.
 def hash_plants():
     out = []
-    for how in ("up", "down"):
-        out.append(("exp c0 %s one ulp" % how, [coef_patch(ET, "gmath_exp_poly", 0, how)], "exp", 0))
-    for label, k in (("P0", 0), ("P1", 1), ("P2", 2)):
-        for how in ("up", "down"):
-            out.append(("log %s %s one ulp" % (label, how), [coef_patch(ET, "gmath_log_poly", k, how)], "log", 0 if k < 2 else 2))
     for how in ("up", "down"):
         out.append(("pow R0 %s one ulp" % how, [coef_patch(ET, "gmath_log_dd_poly", 0, how)], "pow", 0))
     out.append(("pow R1 down one ulp", [coef_patch(ET, "gmath_log_dd_poly", 1, "down")], "pow", 0))
@@ -284,7 +287,8 @@ def main():
                 return None
         return d
 
-    DEPENDS = {"explog": ("explog.c", "explog_tables.h", "logbase_constants.h", "elem_common.h"),
+    DEPENDS = {"exp_log": ("exp_log.c", "explog_tables.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "elem_common.h"),
+               "explog": ("explog.c", "explog_tables.h", "logbase_constants.h", "elem_common.h"),
                "atan2": ("atan2.c", "atan2_table.h", "elem_common.h"),
                "hypot": ("hypot.c", "hypot_table.h", "sqrt_impl.h", "elem_common.h")}
 
@@ -312,24 +316,34 @@ def main():
         (d / "objs.txt").write_text("\n".join(objs))
         return d
 
-    def table_variant(name, patches):
-        """stage(), then build tests/unit/test_elementary_tables.cpp against the planted sources."""
+    def table_variant(name, patches, test=TABLE_TEST):
+        """stage(), then build a test that includes the sources against the planted ones.  The binary
+        of the rounding test also links the library, with the planted exp_log.c in it: the test calls the
+        public functions as well as the paths it includes."""
         d = stage(name, patches)
         if d is None:
             return None
-        text = Path(TABLE_TEST).read_text()
-        for f in ("atan2.c", "explog.c", "hypot.c"):
+        text = Path(test).read_text()
+        for f in INCLUDED[test]:
             inc = '#include "../../src/elementary/%s"' % f
             if text.count(inc) != 1:
-                fail("%s: %s no longer includes %s by that name" % (name, TABLE_TEST, f))
+                fail("%s: %s no longer includes %s by that name" % (name, test, f))
                 return None
             text = text.replace(inc, '#include "%s"' % (d / f).resolve())
         (d / "test_elementary_tables.cpp").write_text(text)
+        library = []
+        if test == ROUNDING_TEST:
+            r = subprocess.run(cc + cflags + ["-c", str(d / "exp_log.c"), "-o", str(d / "exp_log.o")], capture_output=True, text=True)
+            if r.returncode != 0:
+                fail("%s: the planted library does not compile:\n%s" % (name, r.stderr))
+                return None
+            library = [str(d / "exp_log.o")] + [str(obj_dir / (source.stem + ".o")) for source in sorted(SRC.glob("*.c"))
+                                                if source.stem != "exp_log"]
         r = subprocess.run(cxx + cxx_include + ["-c", str(d / "test_elementary_tables.cpp"), "-o", str(d / "test_elementary_tables.o")], capture_output=True, text=True)
         if r.returncode != 0:
             fail("%s: the planted table test does not compile:\n%s" % (name, r.stderr))
             return None
-        r = subprocess.run(cxx + ["-o", str(d / "testElementaryTables"), str(d / "test_elementary_tables.o")] + ldflags, capture_output=True, text=True)
+        r = subprocess.run(cxx + ["-o", str(d / "testElementaryTables"), str(d / "test_elementary_tables.o")] + library + ldflags, capture_output=True, text=True)
         if r.returncode != 0:
             fail("%s: the planted table test does not link:\n%s%s" % (name, r.stdout, r.stderr))
             return None
@@ -419,6 +433,20 @@ def main():
     expect_hash_fails = queued(expect_hash_fails)
     expect_table_test_fails = queued(expect_table_test_fails)
 
+    @queued
+    def expect_rounding_test_fails(name, patches, *wanted):
+        d = table_variant(name, patches, ROUNDING_TEST)
+        if d is None:
+            return
+        r = subprocess.run([str(d / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())
+        failed = sorted(set(re.findall(r"\[\s*FAILED\s*\]\s+(CorrectRounding\.\w+)", r.stdout)))
+        if r.returncode == 0:
+            fail("%s: testCorrect_rounding passed with the defect planted" % name)
+        elif not any("CorrectRounding." + w in failed for w in wanted):
+            fail("%s: testCorrect_rounding failed (%s) but not %s:\n%s" % (name, failed, "/".join(wanted), r.stdout[-1500:]))
+        else:
+            say("  ok   %-52s caught by %s" % (name, ", ".join(failed)))
+
     # The control: the unplanted copy builds the same way, passes the tests and has the committed hash.
     ctl = variant("control", [])
     if ctl is not None:
@@ -437,32 +465,27 @@ def main():
 
     # ----- oracle: exp -----
     for label, k, delta in EXP_C:
-        expect_test_fails("exp/poly %s off by %g" % (label, delta), [coef_patch(ET, "gmath_exp_poly", k, "rel", delta)])
-    expect_test_fails("exp/L1 wrong in its last bit", [define_patch(ET, "GMATH_EXP_L1", "0x1.62e42fe800001p-8")])
-    expect_test_fails("exp/L2 off by 2^-30", [coef_define(ET, "GMATH_EXP_L2", rel(30))])
-    expect_test_fails("exp/magic number 2^52 not 1.5 * 2^52", [define_patch(E, "GMATH_EXP_MAGIC", "0x1.0p52")])
-    expect_test_fails("exp/1 + x taken up to 2^-20", [define_patch(E, "GMATH_EXP_TINY", "0x1p-20")])
-    expect_test_fails("exp/fast path taken up to 730", [define_patch(E, "GMATH_EXP_FAST_LIMIT", "730.0")])
-    expect_test_fails("exp/subnormal scale 2^(k + 999)", [(E, "double s = gmath_double((uint64_t)(k + 1000 + 1023) << 52);", "double s = gmath_double((uint64_t)(k + 999 + 1023) << 52);")])
-    expect_test_fails("exp/overflow scale not in two steps", [(E, "return (y * gmath_double((uint64_t)(k - 1 + 1023) << 52)) * 2.0;", "return y * gmath_double((uint64_t)((k > 1023 ? 1023 : k) + 1023) << 52);")])
-    expect_test_fails("exp/certain-overflow 710 not 1000", [define_patch(E, "GMATH_EXP_CERTAIN_OVER", "1000.0")])
-    expect_test_fails("exp/low part of the table dropped", [(E, "return th + (tl + th * p);", "return th + (0.0 * tl + th * p);")])
+        expect_test_fails("kernel exp/poly %s off by %g" % (label, delta), [coef_patch(ET, "gmath_exp_poly", k, "rel", delta)])
+    expect_test_fails("kernel exp/L1 wrong in its last bit", [define_patch(ET, "GMATH_EXP_L1", "0x1.62e42fe800001p-8")])
+    expect_test_fails("kernel exp/L2 off by 2^-30", [coef_define(ET, "GMATH_EXP_L2", rel(30))])
+    expect_test_fails("kernel exp/magic number 2^52 not 1.5 * 2^52", [define_patch(E, "GMATH_EXP_MAGIC", "0x1.0p52")])
+    expect_test_fails("kernel exp/1 + x taken up to 2^-20", [define_patch(E, "GMATH_EXP_TINY", "0x1p-20")])
+    expect_test_fails("kernel exp/fast path taken up to 730", [define_patch(E, "GMATH_EXP_FAST_LIMIT", "730.0")])
+    expect_test_fails("kernel exp/subnormal scale 2^(k + 999)", [(E, "double s = gmath_double((uint64_t)(k + 1000 + 1023) << 52);", "double s = gmath_double((uint64_t)(k + 999 + 1023) << 52);")])
+    expect_test_fails("kernel exp/overflow scale not in two steps", [(E, "return (y * gmath_double((uint64_t)(k - 1 + 1023) << 52)) * 2.0;", "return y * gmath_double((uint64_t)((k > 1023 ? 1023 : k) + 1023) << 52);")])
+    expect_test_fails("kernel exp/certain-overflow 710 not 1000", [define_patch(E, "GMATH_EXP_CERTAIN_OVER", "1000.0")])
+    expect_test_fails("kernel exp/low part of the table dropped", [(E, "return th + (tl + th * p);", "return th + (0.0 * tl + th * p);")])
     expect_test_fails("exp/pow's xl dropped", [(E, "double r = (a - nd * GMATH_EXP_L2) + xl;", "double r = (a - nd * GMATH_EXP_L2);")])
     expect_test_fails("exp/n from xh alone for pow", [(E, "double t = (has_lo ? xh + xl : xh) * GMATH_EXP_INV_LN2_N;", "double t = (has_lo ? xh : xh + 0.0 * xl) * GMATH_EXP_INV_LN2_N;")])
     for j in (0, 1, 37, 64, 100, 127):
-        expect_test_fails("exp/table row %d hi up one ulp" % j, [row_patch(ET, EXPTAB, j, 0, "up")])
+        expect_test_fails("kernel exp/table row %d hi up one ulp" % j, [row_patch(ET, EXPTAB, j, 0, "up")])
     for j in (5, 100):
-        expect_test_fails("exp/table row %d lo zeroed" % j, [row_patch(ET, EXPTAB, j, 1, "zero")])
+        expect_test_fails("kernel exp/table row %d lo zeroed" % j, [row_patch(ET, EXPTAB, j, 1, "zero")])
 
     # ----- oracle: log -----
-    for label, k, delta in LOG_P:
-        expect_test_fails("log/poly %s off by %g" % (label, delta), [coef_patch(ET, "gmath_log_poly", k, "rel", delta)])
     expect_test_fails("log/LN2_HI wrong in its last bit", [coef_define(ET, "GMATH_LN2_HI", rel(35))])
     expect_test_fails("log/LN2_LO off by 2^-8", [coef_define(ET, "GMATH_LN2_LO", rel(8))])
     expect_test_fails("log/offset pattern shifted", [define_patch(ET, "GMATH_LOG_OFF", "0x3FE6B00000000000ULL")])
-    expect_test_fails("log/zl dropped", [(E, "double tail = ((ed * GMATH_LN2_LO + row[2]) + zl) + sc.lo;", "double tail = (ed * GMATH_LN2_LO + row[2]) + sc.lo;")])
-    expect_test_fails("log/sc.lo dropped", [(E, "double tail = ((ed * GMATH_LN2_LO + row[2]) + zl) + sc.lo;", "double tail = (ed * GMATH_LN2_LO + row[2]) + zl;")])
-    expect_test_fails("log/t_lo dropped", [(E, "double tail = ((ed * GMATH_LN2_LO + row[2]) + zl) + sc.lo;", "double tail = ((ed * GMATH_LN2_LO) + zl) + sc.lo;")])
     expect_test_fails("log/low half of m dropped from z", [(E, "double ml = m - mh;", "double ml = m - m;")])
     expect_test_fails("log/split mask one bit short", [define_patch(E, "GMATH_LOG_LOW_MASK", "0x1ffffffull")])
     expect_test_fails("log/subnormal scale 2^51", [(E, "xb = gmath_bits(gmath_double(xb) * 0x1p52);", "xb = gmath_bits(gmath_double(xb) * 0x1p51);")])
@@ -538,13 +561,14 @@ def main():
 
     # ----- special: exp, log, pow, atan2, hypot branches -----
     sp = lambda name, patches, *tests: expect_test_fails(name, patches, wanted=tests)
-    sp("special/exp(-inf) is not zero", [(E, "return x > 0 ? x : 0.0;", "return x;")], "Elementary.ExpSpecialValuesOverflowUnderflowAndSubnormals")
-    sp("special/exp(NaN) is not quiet", [(E, "if (ab > GMATH_INF_BITS) {\n    return gmath_nan_of(x);\n  }\n  if (ab == GMATH_INF_BITS) {\n    return x > 0 ? x : 0.0;", "if (ab > GMATH_INF_BITS) {\n    return x;\n  }\n  if (ab == GMATH_INF_BITS) {\n    return x > 0 ? x : 0.0;")], "Elementary.ExpSpecialValuesOverflowUnderflowAndSubnormals", "Elementary.NonFiniteArgumentsGiveTheSameQuietNan", ORACLE_TEST)
-    sp("special/exp overflow raises no exception", [(E, "    return gmath_overflow(0);\n  }\n  if (x < GMATH_EXP_CERTAIN_UNDER) {", "    return gmath_double(GMATH_INF_BITS);\n  }\n  if (x < GMATH_EXP_CERTAIN_UNDER) {")], "Elementary.ExpExceptions")
-    sp("special/exp underflow raises no exception", [(E, "    return gmath_underflow(0);\n  }\n  int k;\n  double y = exp_core(x, 0.0, 0, &k);\n  return scale_slow(y, k);", "    return 0.0;\n  }\n  int k;\n  double y = exp_core(x, 0.0, 0, &k);\n  return scale_slow(y, k);")], "Elementary.ExpExceptions")
-    sp("special/log(0) is invalid, not divide-by-zero", [(E, "      return gmath_div_by_zero(GMATH_SIGN_BIT);", "      return gmath_invalid();")], "Elementary.LogSpecialValuesAndExceptions")
-    sp("special/log(-1) is -inf", [(E, "    if (xb & GMATH_SIGN_BIT) {\n      return gmath_invalid();", "    if (xb & GMATH_SIGN_BIT) {\n      return gmath_div_by_zero(GMATH_SIGN_BIT);")], "Elementary.LogSpecialValuesAndExceptions")
-    sp("special/log(+inf) is NaN", [(E, "    if (xb == GMATH_INF_BITS) {\n      return x;\n    }", "    if (xb == GMATH_INF_BITS) {\n      return gmath_invalid();\n    }")], "Elementary.LogSpecialValuesAndExceptions")
+    X = "exp_log.c"
+    sp("special/exp(-inf) is not zero", [(X, "return x > 0 ? x : 0.0;", "return x;")], "Elementary.ExpSpecialValuesOverflowUnderflowAndSubnormals")
+    sp("special/exp(NaN) is not quiet", [(X, "return gmath_nan_of(x);\n  }\n  if (ab == GMATH_INF_BITS) {", "return x;\n  }\n  if (ab == GMATH_INF_BITS) {")], "Elementary.ExpSpecialValuesOverflowUnderflowAndSubnormals", "Elementary.NonFiniteArgumentsGiveTheSameQuietNan", ORACLE_TEST)
+    sp("special/exp overflow raises no exception", [(X, "    return gmath_overflow(0);\n  }\n  if (x < GMATH_CR_EXP_UNDER) {", "    return gmath_double(GMATH_INF_BITS);\n  }\n  if (x < GMATH_CR_EXP_UNDER) {")], "Elementary.ExpExceptions")
+    sp("special/exp underflow raises no exception", [(X, "    return gmath_underflow(0);\n  }\n  return gmath_cr_exp_finite(x);", "    return 0.0;\n  }\n  return gmath_cr_exp_finite(x);")], "Elementary.ExpExceptions")
+    sp("special/log(0) is invalid, not divide-by-zero", [(X, "      return gmath_div_by_zero(GMATH_SIGN_BIT);", "      return gmath_invalid();")], "Elementary.LogSpecialValuesAndExceptions")
+    sp("special/log(-1) is -inf", [(X, "    if (xb & GMATH_SIGN_BIT) {\n      return gmath_invalid();", "    if (xb & GMATH_SIGN_BIT) {\n      return gmath_div_by_zero(GMATH_SIGN_BIT);")], "Elementary.LogSpecialValuesAndExceptions")
+    sp("special/log(+inf) is NaN", [(X, "    return x; /* +infinity */", "    return gmath_invalid();")], "Elementary.LogSpecialValuesAndExceptions")
     sp("special/pow(x, 0) is NaN for NaN", [(E, "  if (ay == 0 || xb == one) {\n    return 1.0;\n  }", "  if (ay == 0 && ax == GMATH_INF_BITS) {\n    return 1.0;\n  }\n  if (xb == one) {\n    return 1.0;\n  }")], "Elementary.PowSpecialValues")
     sp("special/pow(1, NaN) is NaN", [(E, "  if (ay == 0 || xb == one) {\n    return 1.0;\n  }", "  if (ay == 0) {\n    return 1.0;\n  }")], "Elementary.PowSpecialValues", ORACLE_TEST)
     sp("special/pow(-1, inf) is NaN", [(E, "    if (ax == one) {\n      return 1.0; /* pow(-1, +-inf) */\n    }", "    if (ax == one) {\n      return gmath_invalid();\n    }")], "Elementary.PowSpecialValues")
@@ -567,6 +591,41 @@ def main():
     sp("special/hypot(inf, NaN) is NaN", [(H, "    if (xb == GMATH_INF_BITS || yb == GMATH_INF_BITS) {\n      return gmath_double(GMATH_INF_BITS);\n    }\n", "")], "Elementary.HypotSpecialValues", ORACLE_TEST)
     sp("special/hypot(x, 0) loses x", [(H, "|| bbits == 0) {\n    return a;", "|| bbits == 0) {\n    return b;")], "Elementary.HypotSpecialValues", ORACLE_TEST)
     sp("special/hypot overflow is silent", [(H, "  return unscale == 1.0 ? h : h * unscale;", "  return unscale == 1.0 ? h : (h * unscale > 1.7976931348623157e308 ? 1.7976931348623157e308 : h * unscale);")], "Elementary.HypotSpecialValues", ORACLE_TEST)
+
+    # ----- correct rounding: the two paths of exp_log.c -----
+    X = "exp_log.c"
+    R = lambda name, old, new, *tests: expect_rounding_test_fails("rounding/" + name, [(X, old, new)], *tests)
+    corpus_tests = ("ExpCorpusBitForBit", "LogCorpusBitForBit")
+    exp_bound, log_bound = "ExpFastPathStaysWithinItsBound", "LogFastPathStaysWithinItsBound"
+    R("exp bound far too small", "#define GMATH_CR_EXP_ERROR 0x1p-66", "#define GMATH_CR_EXP_ERROR 0x1p-90", exp_bound, "NearMidpointsTakeTheSlowPath")
+    R("exp fast path trusted for every argument", "if (!gmath_cr_test(v.hi, v.lo, e, &y)) {", "if (!gmath_cr_test(v.hi, v.lo, e, &y) && e < 0) {", "ExpCorpusBitForBit")
+    R("exp Taylor term r^6/720 wrong", "r * (1.0 / 720.0)", "r * (1.0 / 600.0)", exp_bound)
+    R("exp reduced argument's low part dropped", "double rl = red.lo;", "double rl = 0.0 * red.lo;", exp_bound)
+    R("exp table's low part dropped", "double tl = gmath_exp_tab[2 * j + 1];", "double tl = 0.0 * gmath_exp_tab[2 * j + 1];", exp_bound)
+    R("exp subnormal result rounded twice", "if (k <= -1022 && (k < -1022", "if (k <= -1080 && (k < -1022", "ExpCorpusBitForBit")
+    R("exp overflow scale in one step", "  if (k >= 1023) {", "  if (k >= 4000) {", "ExpCorpusBitForBit")
+    R("exp certain overflow at 709", "#define GMATH_CR_EXP_OVER 710.0", "#define GMATH_CR_EXP_OVER 709.0", "ExpCorpusBitForBit")
+    R("exp slow series too short", "for (unsigned i = 32; i > 0; --i) {", "for (unsigned i = 24; i > 0; --i) {", "SlowPathsMeetTheirBound")
+    R("exp slow squared twice", "for (int i = 0; i < 3; ++i) {", "for (int i = 0; i < 2; ++i) {", "ExpCorpusBitForBit")
+    R("log fast path trusted for every argument", "if (!gmath_cr_test(v.hi, v.lo, err, &y)) {", "if (!gmath_cr_test(v.hi, v.lo, err, &y) && err < 0) {", "LogCorpusBitForBit")
+    R("log bound far too small", "0x1p-49 +", "0x1p-80 +", log_bound)
+    R("log Taylor term zh^7/7 wrong", "double p = 1.0 / 7.0", "double p = 1.0 / 6.5", log_bound)
+    R("log zl dropped", "+ zl * (1.0 - zh * (1.0 - zh));", "+ 0.0 * zl;", log_bound)
+    R("log zl not divided by 1 + zh", "+ zl * (1.0 - zh * (1.0 - zh));", "+ zl;", log_bound)
+    R("log zh^2 low part dropped", "- 0.5 * sq.lo) + c3;", "- 0.0 * sq.lo) + c3;", log_bound)
+    R("log low half of m dropped", "double ml = m - mh;", "double ml = m - m;", log_bound, "LogCorpusBitForBit")
+    R("log slow series too short", "for (int i = 49; i >= 0; --i) {", "for (int i = 8; i >= 0; --i) {", "LogCorpusBitForBit")
+    R("log slow series short of its bound", "for (int i = 49; i >= 0; --i) {", "for (int i = 40; i >= 0; --i) {", "SlowPathsMeetTheirBound")
+    R("log subnormal exponent off by one", "adj = -52;", "adj = -53;", "LogCorpusBitForBit")
+    expect_rounding_test_fails("rounding/ln2 constant wrong in word 6", [("cr_constants.h", "0xd1cf79abu", "0xd1cf79acu")], "TheLn2ConstantIsItsSeries")
+    expect_rounding_test_fails("rounding/rounding test always satisfied", [("cr_driver.h", "return low == high;", "return low == high || e > 0;")], "ExpCorpusBitForBit", "LogCorpusBitForBit")
+    rtc = table_variant("rounding-control", [], ROUNDING_TEST)
+    if rtc is not None:
+        r = subprocess.run([str(rtc / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())
+        if r.returncode != 0:
+            fail("control: testCorrect_rounding fails on the unplanted copy:\n%s" % r.stdout[-1500:])
+        else:
+            print("  ok   control: the unplanted copy passes testCorrect_rounding")
 
     # ----- hash: one ulp of the coefficients the corpus has witnesses for -----
     for name, patches, fn, dist in hash_plants():
@@ -595,7 +654,6 @@ def main():
     TT("table/hypot start row 5 off by 1%", [(HT, hypot_row(5)[0], hypot_row(5)[1])], "HypotReciprocalSquareRootStart")
     TT("table/hypot start row 300 off by 1%", [(HT, hypot_row(300)[0], hypot_row(300)[1])], "HypotReciprocalSquareRootStart")
     TT("table/exp poly c3 off by 2^-6 (the table test sees it)", [coef_patch(ET, "gmath_exp_poly", 3, "rel", rel(6))], "ExpPolynomialOverTheReducedRange")
-    TT("table/log poly P5 off by 2^-4", [coef_patch(ET, "gmath_log_poly", 5, "rel", rel(4))], "LogPolynomialsOverTheirRange")
     TT("table/log dd poly R3 off by 2^-4", [coef_patch(ET, "gmath_log_dd_poly", 3, "rel", rel(4))], "LogPolynomialsOverTheirRange")
     TT("table/log2f Taylor quadratic wrong", [(E, "double p = z + (z * z) * (-0.5 + z *", "double p = z + (z * z) * (-0.25 + z *")], "Log2FloatKernelHasSubUlpReserve")
     TT("table/atan2 poly P5 off by 2^-4", [coef_patch(AT, "gmath_atan2_poly", 5, "rel", rel(4))], "Atan2DirectPolynomialOverItsRange")

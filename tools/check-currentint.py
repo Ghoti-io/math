@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import corpus_hash_file
 from current_ir_reference import payloads, SEED, COUNT, feed
 EXPECTED={'currentint32-special.corpus': '138f2722649f9700e11c3f3f44490f412131810093acbad2749816a564a27705', 'currentint-special.hash': 'b826f154d064a13e3ff0bb0432037343ac855c3c67fa56161571ea7d03a3d074', 'currentint64-special.corpus': '3edb91a44fe4b136975bc73aec5a10b4f8645e70bce4cd1c2754a7b75973467d', 'lrint.corpus': '7f09e2477a2056c0292eb9da38f7ec4e8edd706c5a2816876fe9940bde6e39dc', 'lrintf.corpus': 'e53eb8bbb157e7217162088031c19bc4918b2af4729572051056d082dede8b66', 'llrint.corpus': '9c31fb03693f90b3a47ea44e5fe409a41e63d6b0dbe8a82c39f43c2d18bf4383', 'llrintf.corpus': 'ea72d2efcb8dd4cafd6910c0f971dda347475c21262a1f5a0481af7a02da50da'}
 
@@ -58,7 +59,7 @@ def fresh_controls(binary,unit,numeric,root,seed,count):
    r=subprocess.run([str(numeric.resolve()),str(overlay)],capture_output=True,text=True,timeout=180)
    hashes=dict(re.findall(r'^math\.(\w+)\.hash[ \t]+([0-9a-f]+)$',r.stdout,re.M));counts=dict(re.findall(r'^math\.(\w+)\.count[ \t]+([0-9]+)$',r.stdout,re.M))
    got={name:(h,counts.get(name)) for name,h in hashes.items() if name!='trig'}
-   if r.returncode or got!=wanted or hashes.get('trig')!='f5fa269eb60ee34f' or counts.get('trig')!='292711':raise RuntimeError('currentint complete generic overlay differs')
+   if r.returncode or got!=wanted or (hashes.get('trig'),counts.get('trig'))!=corpus_hash_file.aggregate():raise RuntimeError('currentint complete generic overlay differs')
  print('currentint complete fresh population/targets/widening/raw/path pass'+('; unit selection pass' if unit else '')+('; complete numeric overlay pass' if numeric else ''))
 
 def main():

@@ -1,6 +1,6 @@
 # log corpus for gmath_log, from tools/oracle/gen_corpus_elem.py
 # oracle: mpfr 4.2.2 gmpy2 2.3.2 mpmath 1.4.1 python 3.14.7
-# seed 20261017 size committed entries 9776
+# seed 20261017 size committed entries 9769
 # x_bits r_bits err_bits: r correctly rounded, err = (exact - r)/ulp(exact) as an IEEE single
 0000000000000000 fff0000000000000 00000000
 8000000000000000 fff0000000000000 00000000
@@ -9766,15 +9766,8 @@ c000000000000000 7ff8000000000000 00000000
 3feadfa8c80f73bc bfc658ee287bc8a4 bef1fb94
 3ff1176b77b12db5 3fb0e4d300a502f2 3e64e4c7
 3ff5ed3334f45cda 3fd42ac37c46d741 3eaaa7c8
-3fefbe7aa0b5df9b bf807233d9d11cb5 beffe73c
-3ff01c5912c14cb3 3f7c40136add6801 befd8ef7
-3ff011d1953ef081 3f71c7b08b6b91be beff8beb
-3ff01d13b0fc10a1 3f7cf965164ee52f befc121b
-3feff01686bac7bc bf5fdadeb4032797 3efe7cc9
-3ff0071746493869 3f5c56d200efce7a beffc605
-3fefe3a5f96d8a93 bf6c669d46ea6d6c befe3dea
-3ff01c87366623f3 3f7c6de59eb1e8d9 befc4a0f
-3ff01d1a494a2e9b 3f7cfff17c8aeb78 befe938f
-3fefe37fc0283aca bf6c8cf89ef89eee befe2725
-3ff01b60b23d2eb5 3f7b49608254de0b befd2100
-3ff01ebdee54297a 3f7ea08b6c2d6bac beff8c11
+202ea71d85cee020 c0760296a66b4300 20f9aa2f
+27f9476e304cd7c7 c0709b60caf47b36 3f000000
+31726e9c4d327960 c064156584bcd084 a094a044
+3dc613955dc802f8 c037f02f9baf6035 bf000000
+6a562a88613629b6 407d6479eba7c971 1ee68f15

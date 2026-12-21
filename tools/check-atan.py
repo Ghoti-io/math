@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import corpus_hash_file
 from atan_reference import (COUNT,SEED,SIGN,INF,QNAN,TINY,LARGE,PIO2,flags,population,selected)
 EXPECTED={'atan-special.corpus': '4536e60e605ae4adf349928c1946ad20aade18a34209ac0f6f2bc852318f694e', 'atan.corpus': 'd5605413f8faf933c8239e9e56f5e087fab54297d7ff6abdb4926ba1d60388fb', 'atan-special.hash': '0f5a04865dfe34dbd9d6b99da65cea0bbbf587d9e2f0448bb661a5e96c8d7764'}
 PROVENANCE='# Pinned oracle: atan MPFR 4.2.2 gmpy2 2.3.2 mpmath 1.4.1'
@@ -87,7 +88,7 @@ def fresh_controls(a,data,rows,generic):
    (overlay/'atan.corpus').unlink();(overlay/'atan.corpus').symlink_to((a.directory/'atan.corpus').resolve())
    wanted={f[1]:(f[2],f[3]) for f in map(str.split,Path('tests/corpus/trig.hash').read_text().splitlines()) if f and f[0]=='fn'};wanted['atan']=atan
    r=subprocess.run([str(a.numeric.resolve()),str(overlay)],capture_output=True,text=True,timeout=180);hashes,counts=module.numeric_output(r.stdout,r.stderr)
-   if r.returncode or {n:(h,counts.get(n)) for n,h in hashes.items() if n!='trig'}!=wanted or hashes.get('trig')!='f5fa269eb60ee34f' or counts.get('trig')!='292711':raise RuntimeError('atan complete numeric overlay differs')
+   if r.returncode or {n:(h,counts.get(n)) for n,h in hashes.items() if n!='trig'}!=wanted or (hashes.get('trig'),counts.get('trig'))!=corpus_hash_file.aggregate():raise RuntimeError('atan complete numeric overlay differs')
  print('atan complete fresh population/generic/path/raw/accuracy/state pass')
 
 def main():

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import corpus_hash_file
 from positive_difference_reference import payloads, SEED, COUNT, feed
 EXPECTED = {'fdim-special.hash': '41a445fb35c9a93f273caaa983c17fc43da13601eb57bd4a7280d44c80c30d59', 'fdim.corpus': '2439d8b7e598be1acf9801e05d241ea493e0414d5cbea11b297a09771ab29971', 'fdim32-special.corpus': '3b19fa016ce234a5cb34c294dfab356a349d80eff9e75a19573f3f530771111f', 'fdim64-special.corpus': '6af03f2027ae0ae869a0ae5bc49fda09bcfc7c7822e5ec76bb9f0d943117098d', 'fdimf.corpus': 'f86077aa9ffb280e5c1508e6ea52b3ab0abd95fafb38a29bc5adb161c0a53a17'}
 
@@ -76,7 +77,7 @@ def fresh_controls(binary,unit,numeric,root,seed,count):
    r=subprocess.run([str(numeric.resolve()),str(overlay)],capture_output=True,text=True,timeout=180)
    hashes,counts=numeric_output(r.stdout,r.stderr)
    got={name:(h,counts.get(name)) for name,h in hashes.items() if name!='trig'}
-   if r.returncode or got!=wanted or hashes.get('trig')!='f5fa269eb60ee34f' or counts.get('trig')!='292711':raise RuntimeError('positive difference complete generic overlay differs')
+   if r.returncode or got!=wanted or (hashes.get('trig'),counts.get('trig'))!=corpus_hash_file.aggregate():raise RuntimeError('positive difference complete generic overlay differs')
  print('positive difference complete fresh population/targets/widening/raw/path pass'+('; unit selection pass' if unit else '')+('; complete numeric overlay pass' if numeric else ''))
 
 def main():

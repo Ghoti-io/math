@@ -108,39 +108,89 @@ of the table against an independent series, and `check-planted.py` says which
 perturbations no test can see and why.
 
 
-## exp, log and pow
+## exp and log: correctly rounded
+
+`gmath_exp` and `gmath_log` (`src/elementary/exp_log.c`) return the double
+nearest to the exact value, ties to even, for every argument. Written from
+published algorithms and the oracle's results only: Ziv's strategy (Ziv, 1991)
+over Tang's table-driven reductions (Tang, 1989 and 1990); no library's source
+was read.
+
+**Two paths.** The fast one computes the value as a sum `h + l` of two doubles
+with a bound `E` on its error, and returns when `h + (l - E)` and `h + (l + E)`
+are the same double: rounding is monotone, so that is the rounding of the exact
+value (`cr_driver.h`). Otherwise the value is computed again in a 256-bit format
+(`remaining_mp.h`), to a relative error below `2^-240`, and rounded.
+
+**Termination.** `exp x` for `x != 0` and `log x` for `x != 1` are
+transcendental (Lindemann), so never a double or the midpoint of two; the two
+exact cases are decided without the test. That a precision suffices is thereby
+certain; which one suffices is known from Lefèvre and Muller's exhaustive search
+over all binary64 arguments ("Worst cases for correct rounding of the
+elementary functions in double precision", 2001): a relative accuracy of
+`2^-158` for `exp` (`2^-113` when `|x| >= 2^-30`) and `2^-118` for `log`. The
+slow path has 80 bits to spare. The correctness of every result therefore rests
+on the error bounds below and on that search.
+
+**exp, fast path.** `x = n ln2/128 + r + rl`, where `x - n L1` is exact and
+`r + rl` is the exact sum of it and `-fl(n L2)`, so the reduced argument is wrong
+by under `2^-72`. `exp x = 2^k T exp(r + rl)`, `T = th + tl` the table's
+`2^(j/128)` (within `2^-106`). `q = exp r - 1 - r` is the Taylor series to
+degree 6, with a Lagrange remainder below `2^-71.8` and rounding below `2^-69`
+(`|r| < 2^-8.5`, so `q < 2^-18`). `th r` and `th + th r` are exact (Dekker,
+FastTwoSum), and each rounding among the low parts, which sum to under `2^-17`,
+is below `2^-70`. Total below `2^-67` of the value; `E` is `2^-66` of it. A
+subnormal result is added to the power of two whose ulp is the subnormal
+spacing (scaled), so the same test rounds it once.
+
+**exp, slow path.** `x = k ln2 + 8 s`, `|s| < 0.0434`, the Taylor series of
+`exp s` to degree 32, squared three times; `ln 2` is a generated 256-bit constant
+(`tools/oracle/gen_cr_constants.py`). Truncation errors of `ln 2` and `k ln2`
+are below `2^-244`, the series and squarings below `2^-249`.
+
+**log, fast path.** `x = 2^e m`, `m` in `[0.707, 1.414)`, cut into 128 rows. Row
+`j` holds a 26-bit multiplier `c` near `1/m` and `t = -log c`, its high part a
+multiple of `2^-41`. `z = c m - 1 = zh + zl` is exact (two exact products,
+Sterbenz, TwoSum), `|zh| < 2^-7`, and `log x = e ln2 + t + log1p z`. The sum
+`e ln2_hi + t_hi` is exact and, unless zero, larger than `|zh|`; `zh^2` is an
+exact pair; `c3 = zh^3/3 - ... - zh^10/10` has a remainder below `2^-57 c3` and
+rounding below `5 u c3`; `zl` enters as `zl (1 - zh (1 - zh))`. The other
+roundings and the error of `ln 2` and `t_lo` are below `2^-78 |log x|`. `E` is
+`2^-49 |c3| + 2^-76 |log x|`. The two rows that touch 1 have `c = 1`, `t = 0`,
+so near 1 nothing cancels.
+
+**log, slow path.** `log m = 2 atanh((m - 1)/(m + 1))`, the series to the 101st
+power, plus `e ln2`: relative error below `2^-249`.
+
+**Cost.** The slow path is some thousands of times the fast one. The fast test
+fails for about one argument in 4096 (exp) and fewer (log) over the range, and
+more often next to 0 (exp) and 1 (log), where many values really are next to a
+double or a midpoint.
+
+**Special values** are C99 Annex F's, which are also those of ECMA-262 17th
+edition, clause 21.3, for `Math.exp` and `Math.log`.
+
+**Checks.** `testCorrect_rounding` matches every MPFR corpus value bit for bit,
+through both paths separately, holds the fast paths to half their bounds against
+the slow ones, holds the slow ones to `2^-238` in `exp a exp b = exp(a + b)` and
+`log a + log b = log(a b)` over exact arguments, and requires near-midpoint
+arguments to take the slow path. `check-planted` shows it failing on planted
+defects in each path.
+
+## pow, and the kernel it shares
 
 Written from published algorithms and the oracle's results only (Tang, 1989
 and 1990; Muller, Elementary Functions, chapters 4 to 7); no library's source
 was read. `src/elementary/explog.c`, with the tables and polynomials generated
-by `tools/oracle/fit_explog.py` (`explog_tables.h`).
+by `tools/oracle/fit_explog.py` (`explog_tables.h`). `gmath_pow` is not yet
+correctly rounded.
 
-**exp.** `x = n ln2/128 + r`, `|r| <= ln2/256`, and `exp x = 2^(n div 128)
-2^((n mod 128)/128) exp r`. `n` is the nearest integer to `x 128/ln2` through the
-`2^52 + 2^51` trick (no integer to double conversion). `ln2/128` is split in two
-parts, the first of 30 bits so that `n L1` is exact, and `x - n L1` is exact too, so
-`r` costs one rounding (`2^-61.5`). `2^(j/128)` is a table of 128 double-doubles
-(2 KB) and `exp r - 1 = r + r^2 P(r)` has a degree 3 polynomial fitted to `2^-65`;
-`exp x = T_hi + (T_lo + T_hi (r + r^2 P))`, so the only rounding of the size of the
-result is the last addition. The scale `2^k` is a bit pattern, exact; above 708
-or below -708 it is applied in two steps (and a result in the subnormal range is
-rounded twice, within 0.75 ulp). The thresholds (710 and -746) decide infinity
-and zero; a result that crosses the overflow or the underflow boundary in between
-does so by the multiplication, which raises the exception. `1 + x` is returned below
-`2^-54`.
-
-**log.** `x = 2^e m`, `m` in `[0.707, 1.414)` (a bit-pattern offset instead of a
-test), cut into 128 rows by the top seven bits of the offset pattern. Row `j`
-holds a multiplier `c_j` with 26 significant bits near `1/m`, `t_j = -log c_j` as a
-high part that is a multiple of `2^-41` and a low part. Then `z = c m - 1` is
-formed exactly in two parts (the high 27 bits of `m` times `c` and the rest
-times `c` are exact products, and a FastTwoSum gives `zh + zl`), and `log x =
-e ln2_hi + t_hi + [z + z^2 P(z)] + (e ln2_lo + t_lo + zl)`, `P` a degree 5 polynomial
-accurate to `2^-60.4` of `z`. The two rows that touch 1.0 have `c = 1` and `t = 0`, so
-for `x` near 1 the result is `log1p` of the exact `z = x - 1` and nothing cancels; for
-every other row the smallest `|t_hi|` exceeds the largest `|z|`, which `fit_explog.py`
-asserts and which is what makes the FastTwoSum of `A` and `z` exact. Measured
-0.5048 ulp over the corpus.
+**The exponential kernel** (pow, `expf`, `exp2`). `x = n ln2/128 + r`,
+`|r| <= ln2/256`, `exp x = 2^(n div 128) 2^((n mod 128)/128) exp r`, with a
+degree 3 polynomial fitted to `2^-65` for `exp r - 1 - r`. The scale `2^k` is a
+bit pattern; above 708 or below -708 it is applied in two steps (a result in
+the subnormal range is rounded twice, within 0.75 ulp). The logarithm rows are
+those described for `log` above.
 
 **pow.** `exp(y log x)` with the logarithm as a double-double (`log_dd`:
 the same rows, `z^2` as the exact sum of two products, a cubic term in double

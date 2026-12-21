@@ -343,6 +343,21 @@ def mpf_to_double_floor(v, direction):
     return d
 
 
+# The hardest arguments of exp and log to round, from Lefevre and Muller,
+# "Worst cases for correct rounding of the elementary functions in double
+# precision" (2001), tables 4 and 5: the exact value lies within 2^-57 to
+# 2^-104 of a unit in the last place of a double or of the midpoint of two.
+HARD = {
+    "exp": (
+        0xbe4ed318efb627ea, 0xbd14000000000032, 0xbcc0000000000001, 0x3cafffffffffffff,
+        0x3d1fffffffffff80, 0x3d21ffffffffffaf, 0x40183d4bcdebb3f4,
+    ),
+    "log": (
+        0x202ea71d85cee020, 0x27f9476e304cd7c7, 0x31726e9c4d327960, 0x3dc613955dc802f8,
+        0x6a562a88613629b6,
+    ),
+}
+
 # ---------------------------------------------------------------------------
 # Witnesses found by search (story 4, scratch search; the corpus does not
 # depend on the library, only on these bit patterns).  Each is an input at
@@ -358,26 +373,6 @@ def mpf_to_double_floor(v, direction):
 # not visible.
 # ---------------------------------------------------------------------------
 WITNESSES = {
-    "exp": (
-        0xc0842243ef5f9f51,  # exp c0 up one ulp
-        0xc07335d1aff0b78d,  # exp c0 up one ulp
-        0x403576c9227d1d60,  # exp c0 down one ulp
-        0x40414e5446cfcc50,  # exp c0 down one ulp
-    ),
-    "log": (
-        0x3fefbe7aa0b5df9b,  # log P0 up one ulp
-        0x3ff01c5912c14cb3,  # log P0 up one ulp
-        0x3ff011d1953ef081,  # log P0 down one ulp
-        0x3ff01d13b0fc10a1,  # log P0 down one ulp
-        0x3feff01686bac7bc,  # log P1 up one ulp
-        0x3ff0071746493869,  # log P1 up one ulp
-        0x3fefe3a5f96d8a93,  # log P1 down one ulp
-        0x3ff01c87366623f3,  # log P1 down one ulp
-        0x3ff01d1a494a2e9b,  # log P2 up one ulp
-        0x3fefe37fc0283aca,  # log P2 up one ulp
-        0x3ff01b60b23d2eb5,  # log P2 down one ulp
-        0x3ff01ebdee54297a,  # log P2 down one ulp
-    ),
     "pow": (
         (0x3fefe3922cfb12b6, 0x4105f57c8ad85df8),  # pow R0 up one ulp
         (0x3ff012bf0ef98a91, 0xc0f49286e50666c0),  # pow R0 up one ulp
@@ -699,7 +694,12 @@ def exp_inputs(rng, size):
         add(uni(rng, -745.1332191019411, -708.396))
     for _ in range(size["exp_over"]):
         add(uni(rng, 700.0, 709.782712893384))
-    for w in WITNESSES["exp"]:
+    # near midpoints without a search: exp x = 1 + x + x^2/2 + ..., so a small
+    # multiple of 2^-53 (or -2^-54) is within x^2/2 of one
+    for k in range(1, 40):
+        add(k * 2.0 ** -53)
+        add(-k * 2.0 ** -54)
+    for w in HARD["exp"]:
         add(double_of(w))
     return I.items
 
@@ -755,7 +755,7 @@ def log_inputs(rng, size):
         add(double_of(rng.randrange(1, 1 << 52)))
     for _ in range(size["log_mid"]):
         add(uni(rng, 0.5, 2.0))
-    for w in WITNESSES["log"]:
+    for w in HARD["log"]:
         add(double_of(w))
     return I.items
 

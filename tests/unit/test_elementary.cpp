@@ -41,20 +41,21 @@ namespace {
 // moves no result of the corpus by more than a rounding and is caught by the
 // committed hash and the table tests instead; see tools/check-planted-elem.py.)
 //
-// The functions are table-driven with a correction in double, so they are not always the correctly
+// exp and log are correctly rounded (0.5 ulp; testCorrect_rounding holds them to it bit for bit).
+// The others are table-driven with a correction in double, so they are not always the correctly
 // rounded result.  Measured, in ulp of the exact value (story 4, 2026-10-18; the largest error of
 // results of normal size, and on the next line that of results in the subnormal range, which are
 // rounded twice (once to 53 bits and once by the scaling):
 //
 //                                   atan2    exp      log      pow      hypot
-//   committed corpus                0.5345   0.5039   0.5048   0.5084   0.5000
-//     subnormal results             0.46     0.68     -        0.70     0.50
+//   committed corpus                0.5345   0.5000   0.5000   0.5084   0.5000
+//     subnormal results             0.46     0.50     -        0.70     0.50
 //   twelve `oracle.py fresh` samples (8,400 .. 10,500 entries each)
-//                                   0.5545   0.5028   0.5048   0.5084   0.5000
-//     subnormal results             0.47     0.74     -        0.75     0.50
+//                                   0.5545   0.5000   0.5000   0.5084   0.5000
+//     subnormal results             0.47     0.50     -        0.75     0.50
 //   150,000 random arguments in each of 4 to 6 distributions per function (seeds 1, 2, 77)
-//                                   0.5532   0.5053   0.5051   0.5077   0.5000
-//     subnormal results             -        0.75     -        0.74     0.75
+//                                   0.5532   0.5000   0.5000   0.5077   0.5000
+//     subnormal results             -        0.50     -        0.74     0.75
 //
 // kTight is held on the committed corpus, 0.01 above its measured worst case; a sample drawn today may
 // hold a new worst case a little above the old ones, so it is held to tight_fresh, 0.01 above the worst
@@ -64,8 +65,8 @@ constexpr double kContract = 1.0;
 
 // tight, tight_fresh, sub: see the table above.
 #define BOUNDS_ATAN2 {0.545, 0.565, 0.51}
-#define BOUNDS_EXP {0.514, 0.516, 0.76}
-#define BOUNDS_LOG {0.515, 0.516, 0.51}
+#define BOUNDS_EXP {0.5, 0.5, 0.5}
+#define BOUNDS_LOG {0.5, 0.5, 0.5}
 #define BOUNDS_POW {0.518, 0.518, 0.76}
 #define BOUNDS_HYPOT {0.505, 0.505, 0.76}
 

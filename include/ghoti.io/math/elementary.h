@@ -141,20 +141,21 @@ GMATH_API float gmath_cosf(float x);
 GMATH_API float gmath_tanf(float x);
 
 /**
- * @brief e raised to the power @p x.
+ * @brief e raised to the power @p x, correctly rounded.
  *
- * Within 1 ulp of the true value for every finite @p x: measured at most 0.51
- * ulp over `tests/corpus` and over 750,000 random arguments, and 0.75 for a
- * result in the subnormal range, which is rounded twice (once to 53 bits and
- * once by the scaling).  The reduction `x = n ln2/128 + r` is Tang's
- * table-driven one with a 128-entry double-double table, so the result is not
- * always the correctly rounded one.
+ * The result is the double nearest to the exact value, ties to even, for every
+ * @p x, the subnormal results included (rounded once): the same bits on every
+ * target.  It is computed in double with a proven error bound and, for the few
+ * arguments that bound cannot decide (about one in 4096), again to 240 bits;
+ * those take some thousands of times longer.  Assumes the default IEEE
+ * round-to-nearest environment.
  *
- * Special values follow C99 Annex F.  `gmath_exp(+-0)` is 1, `gmath_exp(+inf)`
- * is `+inf`, `gmath_exp(-inf)` is `+0`.  A @p x above about 709.78 overflows to
- * `+inf` (raising overflow and inexact) and one below about -745.13 underflows
- * to `+0` (raising underflow and inexact); between -745.13 and -708.40 the
- * result is subnormal.  A NaN gives the quiet NaN described at ::gmath_sin.
+ * Special values are those of C99 Annex F and of ECMAScript's `Math.exp`.
+ * `gmath_exp(+-0)` is 1, `gmath_exp(+inf)` is `+inf`, `gmath_exp(-inf)` is
+ * `+0`.  A @p x above about 709.78 overflows to `+inf` (raising overflow and
+ * inexact) and one below about -745.13 underflows to `+0` (raising underflow
+ * and inexact); between -745.13 and -708.40 the result is subnormal.  A NaN
+ * gives the quiet NaN described at ::gmath_sin.
  *
  * @param x The exponent.
  * @return e^@p x.
@@ -267,14 +268,17 @@ GMATH_API long double gmath_cbrtl(long double x);
 GMATH_API float gmath_cbrtf(float x);
 
 /**
- * @brief The natural logarithm of @p x.
+ * @brief The natural logarithm of @p x, correctly rounded.
  *
- * Within 1 ulp of the true value for every positive finite @p x, subnormals
- * included: measured at most 0.51 ulp.  Near 1 the relative accuracy is kept
- * (the table has two rows whose multiplier is exactly 1).  `gmath_log(1)` is `+0`, `gmath_log(+-0)` is `-inf` (raising
- * divide-by-zero), a negative @p x (and `-inf`) gives the NaN described at
- * ::gmath_sin and raises invalid, `gmath_log(+inf)` is `+inf`, a NaN gives
- * that NaN.
+ * The result is the double nearest to the exact value, ties to even, for every
+ * positive finite @p x, subnormals included: the same bits on every target, by
+ * the method of ::gmath_exp (the slow path is rarer).  Assumes the default
+ * IEEE round-to-nearest environment.
+ *
+ * Special values are those of C99 Annex F and of ECMAScript's `Math.log`.
+ * `gmath_log(1)` is `+0`, `gmath_log(+-0)` is `-inf` (raising divide-by-zero),
+ * a negative @p x (and `-inf`) gives the NaN described at ::gmath_sin and
+ * raises invalid, `gmath_log(+inf)` is `+inf`, a NaN gives that NaN.
  *
  * @param x The argument.
  * @return ln(@p x).
