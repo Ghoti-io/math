@@ -34,6 +34,7 @@
 #include <ghoti.io/math/decimal.h>
 #include <ghoti.io/math/elementary.h>
 #include <ghoti.io/math/macros.h>
+#include <ghoti.io/math/number_format.h>
 #include <ghoti.io/math/sum.h>
 
 #endif // GHOTI_IO_GMATH_GMATH_H

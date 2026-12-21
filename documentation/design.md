@@ -759,6 +759,43 @@ the value where that differs. Both directions are bit operations. No flags are r
 caller asked which conversions were inexact. A NaN keeps its sign and leading payload bits and
 becomes quiet, as IEEE 754's format conversion does.
 
+## Number patterns
+
+`number_format.h` is the one place a number pattern is applied, for every
+library of the suite that formats a number for a reader. It is given all of the
+data: a pattern as a list of tokens, the symbols, ten digit code points and the
+grouping sizes. It parses no pattern syntax, so a locale data library parses
+its own patterns once and hands the tokens over. It writes typed parts, the
+types ECMA-402 names, because `formatToParts` needs them and a plain string is
+their concatenation.
+
+The applier does not round. A value arrives as decimal digits and a power of
+ten, which is what a `double`'s shortest or fixed-count digits, a big integer's
+digits and an exact decimal all already are.
+
+A format is UTF-8 or UTF-16 and everything about it is counted in that code
+unit, so a caller whose data and strings are UTF-16 (an ECMAScript engine, a
+locale table) converts nothing and recounts no part offset.
+
+CLDR's `superscriptingExponent` needs nothing here: it is the multiplication
+sign, given as the exponent separator, and a renderer raises the parts typed as
+exponent.
+
+A big integer can have over a thousand million digits, so the writer is a
+cursor: each call fills at most the caller's buffer, and its work is in
+proportion to that. `gmath_number_format` is the same cursor run to the end.
+
+`gmath_number_value_default` is ECMA-402's default rounding for a `double`.
+ECMA-402 takes a Number through Number::toString, so it is the shortest decimal
+that is rounded (to three fraction digits, ties away from zero), not the exact
+binary value that `toFixed` rounds.
+
+**Planned: digit options.** Rounding under minimum and maximum fraction and
+significant digits, a rounding increment, the nine rounding modes, the rounding
+priority and the exponent for scientific, engineering and compact notation will
+be one function from a `GMATH_NumberValue` and an options structure to another
+`GMATH_NumberValue` in a caller's buffer. It changes nothing in the applier.
+
 ## Exact summation
 
 **Status:** built, with the gates under "Number conversion gates" below.

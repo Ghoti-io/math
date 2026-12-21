@@ -40,6 +40,22 @@
 /// @cond HIDDEN_SYMBOLS
 
 /* Public types, with their tags. */
+#define GMATH_NumberPartType GHOTIIO_MATH(GMATH_NumberPartType)
+#define GMATH_NumberTokenType GHOTIIO_MATH(GMATH_NumberTokenType)
+#define GMATH_NumberEncoding GHOTIIO_MATH(GMATH_NumberEncoding)
+#define GMATH_NumberText GHOTIIO_MATH(GMATH_NumberText)
+#define GMATH_NumberToken GHOTIIO_MATH(GMATH_NumberToken)
+#define GMATH_NumberPattern GHOTIIO_MATH(GMATH_NumberPattern)
+#define GMATH_NumberFormat GHOTIIO_MATH(GMATH_NumberFormat)
+#define GMATH_NumberClass GHOTIIO_MATH(GMATH_NumberClass)
+#define GMATH_NumberValue GHOTIIO_MATH(GMATH_NumberValue)
+#define GMATH_NumberWriter GHOTIIO_MATH(GMATH_NumberWriter)
+#define GMATH_NumberPiece GHOTIIO_MATH(GMATH_NumberPiece)
+#define GMATH_NumberPart GHOTIIO_MATH(GMATH_NumberPart)
+#define gmath_number_format_begin GHOTIIO_MATH(gmath_number_format_begin)
+#define gmath_number_format_next GHOTIIO_MATH(gmath_number_format_next)
+#define gmath_number_format GHOTIIO_MATH(gmath_number_format)
+#define gmath_number_value_default GHOTIIO_MATH(gmath_number_value_default)
 #define GMATH_Decimal GHOTIIO_MATH(GMATH_Decimal)
 #define GMATH_DecimalDigits GHOTIIO_MATH(GMATH_DecimalDigits)
 #define GMATH_DecimalTie GHOTIIO_MATH(GMATH_DecimalTie)
