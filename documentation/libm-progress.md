@@ -218,8 +218,8 @@ See [hyperbolic.md](hyperbolic.md) for contracts, mathematics and coverage limit
 
 ## Cancellation-safe logarithm/exponential family
 
-The four log1p/expm1 APIs in Float and Double share compensated odd/Taylor
-series and ln2 reduction. Old runtime modules, tables, 91 result sets and the
+The Float log1p/expm1 APIs share compensated odd/Taylor series and ln2
+reduction; the Double ones are correctly rounded and evaluated with exp and log. Old runtime modules, tables, 91 result sets and the
 legacy aggregate are unchanged. Focused numerical/state/defect checks and
 independent directed MPFR/mpmath references accompany the family. Focused GCC16,
 Clang and ASan/UBSan checks pass. One clean default GCC16 full suite exits zero:
@@ -470,8 +470,9 @@ validation limits and complete timing envelopes are retained in
   canonical NaN and raise invalid.
 - Base logarithms: `gmath_log2`, `gmath_log10`, `gmath_log2f`, with independent
   MPFR/mpmath reference values, exact binary-power cases and a dedicated float
-  table/series path. The public numerical contract is one ulp, with nearest
-  rounding assumed and canonical special-value handling.
+  table/series path. The two on `double` are correctly rounded and `gmath_log2f` is
+  within one ulp, with nearest rounding assumed and canonical special-value
+  handling.
 - Binary exponential: `gmath_exp2`, with exact integer powers including
   subnormals, direct base-two table reduction, a one-ulp numerical target,
   and explicit finite overflow/inexact-underflow behavior. GCC and Clang each

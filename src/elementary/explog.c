@@ -21,8 +21,8 @@
 /**
  * @file
  *
- * gmath_pow, the float exponentials and logarithms, gmath_exp2, gmath_log2 and
- * gmath_log10, and the kernels they share.  gmath_exp and gmath_log, which are
+ * gmath_pow, the float exponentials and logarithms and gmath_exp2, and the
+ * kernels they share.  The other double functions of the family, which are
  * correctly rounded, are in exp_log.c.
  *
  * Written from the published algorithms, not from any library's source:
@@ -382,7 +382,9 @@ static inline uint64_t log_normalize(uint64_t xb, int * adj) {
  * error by |y log x| <= 746, so its share of the error of pow is at most
  * 746 * 2^-67 = 2^-57.5 (0.02 ulp), at the largest results.
  */
-static inline gmath_pair log_dd_parts(uint64_t xb, int adj) {
+static inline gmath_pair log_dd(double x) {
+  int adj;
+  uint64_t xb = log_normalize(gmath_bits(x), &adj);
   int e;
   double zh, zl;
   const double * row = log_front(xb, &e, &zh, &zl);
@@ -408,67 +410,6 @@ static inline gmath_pair log_dd_parts(uint64_t xb, int adj) {
   return r;
 }
 
-static inline gmath_pair log_dd(double x) {
-  uint64_t xb = gmath_bits(x);
-  int adj = 0;
-  if (xb < 0x0010000000000000ull) {
-    xb = log_normalize(xb, &adj);
-  }
-  return log_dd_parts(xb, adj);
-}
-
-/* Normalize the logarithm's pair before multiplication. Its relative kernel
- * error is about 2^-67; error-free normalization and the exact high product
- * retain that reserve until the final rounding. Products involving a low
- * part are at most 2^-53 of the answer, so their roundoff is about 2^-106.
- * Simply multiplying gmath_log(x) by one rounded reciprocal would lose this
- * reserve. No existing log/pow expression order changes. */
-static inline double logbase_positive(double x, double ih, double il) {
-  uint64_t xb = gmath_bits(x);
-  int adj = 0;
-  if (xb < 0x0010000000000000ull) {
-    /* Match log_normalize(x * 2^52) in bits. A compiler may speculate that
-     * multiplication on normal inputs when exceptions are not observable to
-     * its optimizer, spuriously overflowing huge inputs (seen with Clang).
-     * Integer normalization gives the identical kernel arguments safely. */
-    unsigned shift = 0;
-    while (xb < 0x0010000000000000ull) {
-      xb <<= 1;
-      ++shift;
-    }
-    xb = ((uint64_t)(53u - shift) << 52) | (xb & 0x000fffffffffffffull);
-    adj = -52;
-  }
-  gmath_pair l = log_dd_parts(xb, adj);
-  l = gmath_fast_two_sum(l.hi, l.lo);
-  gmath_pair p = gmath_two_prod(l.hi, ih);
-  double cross = l.hi * il + l.lo * il;
-  double tail = (p.lo + l.lo * ih) + cross;
-  return p.hi + tail;
-}
-
-/* A power of two's logarithm is an integer and needs no inexact arithmetic,
- * including the 52 subnormal binary powers. Called only for a positive finite
- * value; a non-power returns zero through the separate found flag. */
-static inline double log2_binary_power(uint64_t xb, int * found) {
-  const uint64_t fraction = 0x000fffffffffffffull;
-  *found = 1;
-  if (xb >= 0x0010000000000000ull) {
-    if ((xb & fraction) == 0) {
-      return gmath_small_int((int)(xb >> 52) - 1023);
-    }
-  }
-  else if ((xb & (xb - 1)) == 0) {
-    int e = -1074;
-    while ((xb >>= 1) != 0) {
-      ++e;
-    }
-    return gmath_small_int(e);
-  }
-  *found = 0;
-  return 0.0;
-}
-
 /* A binary32 input has only 24 significand bits, so m times the table's
  * 26-bit multiplier is exact in double; z = c*m - 1 is exact by Sterbenz.
  * The existing table bounds |z| below about 0.008. The five-term log1p
@@ -478,10 +419,10 @@ static inline double log2_binary_power(uint64_t xb, int * found) {
  * in base two avoids a high-precision natural-log conversion on this path. */
 static inline double log2f_positive(double x) {
   uint64_t xb = gmath_bits(x);
-  int found;
-  double exact = log2_binary_power(xb, &found);
-  if (found) {
-    return exact;
+  if ((xb & 0x000fffffffffffffull) == 0) {
+    /* A power of two, a normal double even for a subnormal float: its
+     * logarithm is an integer and needs no inexact arithmetic. */
+    return gmath_small_int((int)(xb >> 52) - 1023);
   }
   uint64_t tmp = xb - GMATH_LOG_OFF;
   int64_t e = (int64_t)tmp >> 52;
@@ -494,46 +435,6 @@ static inline double log2f_positive(double x) {
       (0x1.5555555555555p-2 + z * (-0.25 + z * 0x1.999999999999ap-3)));
   double logm = (row[1] + row[2]) + p;
   return gmath_small_int((int)e) + logm * GMATH_LOG2_INV_HI;
-}
-
-/* Called only for zeros, negatives, infinities and NaNs, with the same
- * special-value rules as log. Positive finite inputs stay in the callers. */
-static inline double logbase_special(double x, uint64_t xb) {
-  uint64_t ax = xb & GMATH_ABS_MASK;
-  if (ax > GMATH_INF_BITS) {
-    return gmath_nan_of(x);
-  }
-  if (ax == 0) {
-    return gmath_div_by_zero(GMATH_SIGN_BIT);
-  }
-  if (xb & GMATH_SIGN_BIT) {
-    return gmath_invalid();
-  }
-  return x; /* +infinity */
-}
-
-double gmath_log2(double x) {
-  uint64_t xb = gmath_bits(x);
-  if (xb == 0 || xb >= GMATH_INF_BITS) {
-    return logbase_special(x, xb);
-  }
-  int found;
-  double exact = log2_binary_power(xb, &found);
-  if (found) {
-    return exact;
-  }
-  return logbase_positive(x, GMATH_LOG2_INV_HI, GMATH_LOG2_INV_LO);
-}
-
-double gmath_log10(double x) {
-  uint64_t xb = gmath_bits(x);
-  if (xb == 0 || xb >= GMATH_INF_BITS) {
-    return logbase_special(x, xb);
-  }
-  if (xb == 0x3ff0000000000000ull) {
-    return 0.0;
-  }
-  return logbase_positive(x, GMATH_LOG10_INV_HI, GMATH_LOG10_INV_LO);
 }
 
 float gmath_log2f(float x) {

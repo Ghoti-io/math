@@ -204,7 +204,8 @@ const Function kFunctions[] = {{"log2", gmath_log2, 53},
 
 } // namespace
 
-TEST(Logbase, CorpusIsWithinOneUlp) {
+/* log2 and log10 are correctly rounded; log2f is within one float ulp. */
+TEST(Logbase, CorpusMeetsTheContract) {
   Environment saved;
   ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
   for (const Function & function : kFunctions) {
@@ -234,12 +235,18 @@ TEST(Logbase, CorpusIsWithinOneUlp) {
         worst = error;
         worst_input = entry.x;
       }
-      EXPECT_LE(error, 1.0)
-          << function.name << " input " << std::hex << entry.x;
-      // Regression margin tighter than the public one-ulp contract: both
-      // kernels retain precision until the last target-format rounding.
-      EXPECT_LE(error, 0.51) << function.name << " precision regression at "
-                             << std::hex << entry.x;
+      if (function.precision == 53) {
+        EXPECT_EQ(Bits<uint64_t>(result), entry.result)
+            << function.name << " input " << std::hex << entry.x;
+      }
+      else {
+        EXPECT_LE(error, 1.0)
+            << function.name << " input " << std::hex << entry.x;
+        // Regression margin tighter than the public one-ulp contract: the
+        // kernel retains precision until the last target-format rounding.
+        EXPECT_LE(error, 0.51) << function.name << " precision regression at "
+                               << std::hex << entry.x;
+      }
       ++count;
     }
     std::printf("  %s: %zu entries, measured max error %.6f ulp at %a\n",
@@ -331,7 +338,7 @@ TEST(Logbase, EveryBinaryPowerIsExactWithoutExceptions) {
   }
 }
 
-TEST(Logbase, RepresentableDecimalPowersGiveExactIntegerResults) {
+TEST(Logbase, RepresentableDecimalPowersAreExactWithoutExceptions) {
   Environment saved;
   ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
   double x = 1.0;
@@ -342,11 +349,15 @@ TEST(Logbase, RepresentableDecimalPowersGiveExactIntegerResults) {
     EXPECT_EQ(errno, E2BIG);
     EXPECT_EQ(
         Bits<uint64_t>(result), Bits<uint64_t>(static_cast<double>(exponent)));
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT) & ~FE_INEXACT, 0);
-    if (exponent == 0) {
-      EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0);
-    }
+    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0) << exponent;
     EXPECT_EQ(std::fegetround(), FE_TONEAREST);
+    /* Its neighbors have an irrational logarithm: inexact, whatever it rounds to. */
+    for (double neighbor : {std::nextafter(x, 0.0), std::nextafter(x, 1e300)}) {
+      std::feclearexcept(FE_ALL_EXCEPT);
+      volatile double inexact = gmath_log10(neighbor);
+      (void)inexact;
+      EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), FE_INEXACT) << exponent;
+    }
     x *= 10.0;
   }
 }

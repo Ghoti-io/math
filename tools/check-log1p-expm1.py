@@ -146,48 +146,62 @@ def main():
         except RuntimeError as error:
             if 'ignored requested reference directory' not in str(error):raise
         else:raise RuntimeError('ignored directory escaped actual path check')
-    source=Path('src/elementary/log1p_expm1.c').read_text()
-    mutations={
-      'huge-log-addition':('if(x<0x1p60)sum=gmath_two_sum(1.0,x);','if(1)sum=gmath_two_sum(1.0,x);'),
-      'double-errno':('static double plus_double(double x,int exponential) {','static double plus_double(double x,int exponential) { errno=0;'),
-      'float-errno':('static float plus_float(float x,int exponential) {','static float plus_float(float x,int exponential) { errno=0;'),
-      'double-mode':('static double plus_double(double x,int exponential) {','static double plus_double(double x,int exponential) { (void)fesetround(FE_UPWARD);'),
-      'float-mode':('static float plus_float(float x,int exponential) {','static float plus_float(float x,int exponential) { (void)fesetround(FE_UPWARD);'),
-      'double-incoming':('static double plus_double(double x,int exponential) {','static double plus_double(double x,int exponential) { (void)feclearexcept(FE_ALL_EXCEPT);'),
-      'float-incoming':('static float plus_float(float x,int exponential) {','static float plus_float(float x,int exponential) { (void)feclearexcept(FE_ALL_EXCEPT);'),
+    # The Double functions live in exp_log.c and the Float ones in log1p_expm1.c.
+    # Numerical defects of the Double paths are planted by check-planted-elem.py.
+    double_log='double gmath_log1p(double x) {';double_exp='double gmath_expm1(double x) {'
+    single='static float plus_float(float x,int exponential) {'
+    mutations={'exp_log.c':{
+      'huge-log-addition':('if (x < 0x1p100) {','if (1) {'),
+      'double-errno':(double_log,double_log+' errno=0;'),
+      'double-mode':(double_exp,double_exp+' (void)fesetround(FE_UPWARD);'),
+      'double-incoming':(double_log,double_log+' (void)feclearexcept(FE_ALL_EXCEPT);'),
+      'double-tiny-inexact':('volatile double t = one + 0x1p-54;','volatile double t = one + 0.0;'),
+      'double-tiny-underflow':('    (void)gmath_underflow(0);\n  }\n  else {','    (void)0;\n  }\n  else {'),
+      'double-tiny-cutoff':('#define GMATH_CR_TINY 0x1p-54','#define GMATH_CR_TINY 0x1p-52'),
+      'double-saturation':('#define GMATH_CR_EXPM1_LARGE 40.0','#define GMATH_CR_EXPM1_LARGE 30.0'),
+      'double-saturation-exact':('    (void)gmath_cr_tiny(1.0); /* inexact */\n',''),
+      'double-negative-infinity':('return x > 0 ? x : -1.0;','return x;'),
+      'early-overflow-double':('0x1.62e42fefa39fp9','0x1.62e42fefa39efp9'),
+      'double-pole':('  if (x == -1.0) {\n    return gmath_div_by_zero(GMATH_SIGN_BIT);','  if (x == -1.0) {\n    return gmath_double(GMATH_INF_BITS | GMATH_SIGN_BIT);'),
+      'double-domain':('    return gmath_div_by_zero(GMATH_SIGN_BIT);\n  }\n  if (xb & GMATH_SIGN_BIT) {\n    return gmath_invalid();\n  }\n  return x; /* +infinity */\n}\n\ndouble gmath_log1p',
+                       '    return gmath_div_by_zero(GMATH_SIGN_BIT);\n  }\n  if (xb & GMATH_SIGN_BIT) {\n    return gmath_double(GMATH_QNAN_BITS);\n  }\n  return x; /* +infinity */\n}\n\ndouble gmath_log1p'),
+      'double-signaling-invalid':('    return gmath_nan_of(x);\n  }\n  if (x == -1.0) {','    return gmath_double(GMATH_QNAN_BITS);\n  }\n  if (x == -1.0) {'),
+    },'log1p_expm1.c':{
+      'float-errno':(single,single+' errno=0;'),
+      'float-mode':(single,single+' (void)fesetround(FE_UPWARD);'),
+      'float-incoming':(single,single+' (void)feclearexcept(FE_ALL_EXCEPT);'),
       'forced-inexact':('volatile double ignored=one+tiny;','volatile double ignored=one+tiny*0.0;'),
       'tiny-underflow':('(void)gmath_underflow(0)','plus_inexact()'),
-      'log-correction':('sum.lo/sum.hi','0.0*sum.lo/sum.hi'),
       'log-series':('plus_log_coeff[n]','plus_log_coeff[n ? n : 1]'),
       'exp-series':('plus_exp_coeff[n]','plus_exp_coeff[n ? n : 1]'),
       'exp-reconstruction':('gmath_pair minus_one={-1.0,0.0}','gmath_pair minus_one={0.0,0.0}'),
-      'negative-saturation':('if(x<=-40.0)','if(x<=-1.0)'),
-      'early-overflow-double':('0x40862e42fefa39f0','0x40862e42fefa39ef'),
+      'negative-saturation':('if(x<=-20.0f)','if(x<=-1.0f)'),
       'early-overflow-float':('0x42b17218','0x42b17217'),
-      'log-pole':('return gmath_div_by_zero(GMATH_SIGN_BIT);','return gmath_double(GMATH_INF_BITS|GMATH_SIGN_BIT);'),
-      'signaling-invalid':('if(!(a&UINT64_C(0x0008000000000000)))(void)gmath_invalid();','if(0)(void)gmath_invalid();'),
+      'float-pole':('(void)gmath_div_by_zero(GMATH_SIGN_BIT);return','return'),
       'float-signaling-invalid':('if(!(a&UINT32_C(0x00400000)))(void)gmath_invalid();','if(0)(void)gmath_invalid();'),
-    }
+    }}
     cc=shlex.split(os.environ['PLUS_CC']);cxx=shlex.split(os.environ['PLUS_CXX'])
     cflags=shlex.split(os.environ['PLUS_CFLAGS']);link=shlex.split(os.environ['PLUS_LINK'])
     objects=shlex.split(os.environ['PLUS_TEST_OBJ'])+shlex.split(os.environ.get('PLUS_HELPER_OBJ',''))
-    no_control_writes(Path(os.environ['PLUS_RUNTIME_OBJ']))
+    for runtime in shlex.split(os.environ['PLUS_RUNTIME_OBJ']):no_control_writes(Path(runtime))
     with tempfile.TemporaryDirectory(prefix='source-',dir=a.work) as temp:
-        directory=Path(temp);path=directory/'log1p_expm1.c';obj=directory/'log1p_expm1.o';exe=directory/'test'
+        directory=Path(temp);path=directory/'mutant.c';obj=directory/'mutant.o';exe=directory/'test'
         # A write followed by restoration evades before/after mode snapshots,
         # so calibrate the object-level prohibition with actual compiled code.
-        restored=source.replace('static double plus_double(double x,int exponential) {',
-            'static double plus_double(double x,int exponential) { int saved=fegetround(); (void)fesetround(FE_TONEAREST); (void)fesetround(saved);')
+        source=Path('src/elementary/exp_log.c').read_text()
+        if double_log not in source:raise RuntimeError('source defect anchor missing: restored-control')
+        restored=source.replace(double_log,double_log+' int saved=fegetround(); (void)fesetround(FE_TONEAREST); (void)fesetround(saved);')
         path.write_text('#include <fenv.h>\n'+restored)
         if run(cc+cflags+['-Isrc/elementary','-c',str(path),'-o',str(obj)],a.work/'restored-control-compile.log'):raise RuntimeError('control-write fixture failed to compile')
         try:no_control_writes(obj)
         except ValueError:pass
         else:raise RuntimeError('restored control write escaped scoped object gate')
-        for name,(before,after) in mutations.items():
-            if before not in source:raise RuntimeError('source defect anchor missing: '+name)
+        for name,file,before,after in [(n,f,*change) for f,changes in mutations.items() for n,change in changes.items()]:
+            source=Path('src/elementary',file).read_text()
+            if source.count(before)!=1:raise RuntimeError('source defect anchor missing: '+name)
             path.write_text('#include <errno.h>\n#include <fenv.h>\n'+source.replace(before,after))
             if run(cc+cflags+['-Isrc/elementary','-c',str(path),'-o',str(obj)],a.work/(name+'-compile.log')):raise RuntimeError('defect compile failed: '+name)
             if run(cxx+objects+[str(obj),os.environ['PLUS_ARCHIVE']]+link+['-o',str(exe)],a.work/(name+'-link.log')):raise RuntimeError('defect link failed: '+name)
             require_defect([str(exe)],a.work/(name+'.log'),env)
-    print('log1p-expm1: positive; loader, ordinary accuracy, residual, integrity, fresh population/path controls; %d numerical/state source defects and restored-control object fault passed'%len(mutations))
+    print('log1p-expm1: positive; loader, ordinary accuracy, residual, integrity, fresh population/path controls; %d numerical/state source defects and restored-control object fault passed'%sum(map(len,mutations.values())))
 if __name__=='__main__':main()

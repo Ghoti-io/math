@@ -2481,10 +2481,11 @@ check-inverse-trig-oracle:
 .PHONY: check-log1p-expm1 check-log1p-expm1-oracle
 check-log1p-expm1: $(APP_DIR)/testLog1p_expm1$(EXE_EXTENSION)
 	@python3 tools/gen-log1p-expm1-coefficients.py --check
+	@python3 tools/oracle/check_tiny_breakpoints.py
 	@PLUS_CC='$(CC)' PLUS_CXX='$(CXX)' PLUS_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
 	 PLUS_LINK='$(CXXFLAGS) $(TEST_LINK_FLAGS) $(TEST_LDFLAGS) $(DEP_LIBS) $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest)' \
 	 PLUS_TEST_OBJ='$(OBJ_DIR)/tests/test_log1p_expm1.o' PLUS_HELPER_OBJ='$(TEST_HELPER_OBJ)' \
-	 PLUS_RUNTIME_OBJ='$(OBJ_DIR)/elementary/log1p_expm1.o' PLUS_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
+	 PLUS_RUNTIME_OBJ='$(OBJ_DIR)/elementary/log1p_expm1.o $(OBJ_DIR)/elementary/exp_log.o' PLUS_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
 	 python3 tools/check-log1p-expm1.py --test '$(APP_DIR)/testLog1p_expm1$(EXE_EXTENSION)' \
 	 --directory '$(CORPUS_DIR)' --work '$(BUILD_DIR)/planted-log1p-expm1'
 PLUS_ORACLE_DIR ?= $(BUILD_DIR)/oracle-log1p-expm1

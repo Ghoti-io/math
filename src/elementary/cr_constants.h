@@ -10,8 +10,18 @@
 
 #include "remaining_mp.h"
 
-/* ln 2, truncated toward zero to 256 bits (the rmp format of remaining_mp.h). */
+/* Truncated toward zero to 256 bits (the rmp format of remaining_mp.h). */
+
+/* ln 2 */
 static const rmp gmath_cr_ln2 = {{0x8baafa2bu, 0x8a0d175bu, 0x7298b62du, 0x40f34326u,
     0x03f2f6afu, 0xc9e3b398u, 0xd1cf79abu, 0xb17217f7u}, -1, 0};
+
+/* 1 / ln 2 */
+static const rmp gmath_cr_inv_ln2 = {{0xd1a13247u, 0x8b25166cu, 0xdd695a58u, 0xeb577aa8u,
+    0x691d3e88u, 0xbe87fed0u, 0x5c17f0bbu, 0xb8aa3b29u}, 0, 0};
+
+/* 1 / ln 10 */
+static const rmp gmath_cr_inv_ln10 = {{0xf78ea53cu, 0x3a3f2d44u, 0x45c9a202u, 0x3ee34602u,
+    0xad33dc32u, 0x355baaafu, 0x37287195u, 0xde5bd8a9u}, -2, 0};
 
 #endif /* GHOTI_IO_GMATH_CR_CONSTANTS_H */

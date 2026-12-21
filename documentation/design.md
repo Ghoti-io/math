@@ -108,10 +108,12 @@ of the table against an independent series, and `check-planted.py` says which
 perturbations no test can see and why.
 
 
-## exp and log: correctly rounded
+## exp, expm1 and the logarithms: correctly rounded
 
-`gmath_exp` and `gmath_log` (`src/elementary/exp_log.c`) return the double
-nearest to the exact value, ties to even, for every argument. Written from
+`gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`, `gmath_log2` and
+`gmath_log10` (`src/elementary/exp_log.c`) return the double nearest to the exact
+value, ties to even, for every argument; for `expm1` and `log10` one step of the
+argument is not proven, as said under **Termination**. Written from
 published algorithms and the oracle's results only: Ziv's strategy (Ziv, 1991)
 over Tang's table-driven reductions (Tang, 1989 and 1990); no library's source
 was read.
@@ -122,15 +124,42 @@ are the same double: rounding is monotone, so that is the rounding of the exact
 value (`cr_driver.h`). Otherwise the value is computed again in a 256-bit format
 (`remaining_mp.h`), to a relative error below `2^-240`, and rounded.
 
-**Termination.** `exp x` for `x != 0` and `log x` for `x != 1` are
-transcendental (Lindemann), so never a double or the midpoint of two; the two
-exact cases are decided without the test. That a precision suffices is thereby
-certain; which one suffices is known from Lefèvre and Muller's exhaustive search
-over all binary64 arguments ("Worst cases for correct rounding of the
-elementary functions in double precision", 2001): a relative accuracy of
-`2^-158` for `exp` (`2^-113` when `|x| >= 2^-30`) and `2^-118` for `log`. The
-slow path has 80 bits to spare. The correctness of every result therefore rests
-on the error bounds below and on that search.
+**Termination.** The exact cases are decided without the test, and nothing else
+is a double or the midpoint of two:
+
+- `exp x` and `expm1 x` for `x != 0`, `log x` for `x != 1` and `log1p x` for
+  `x != 0` are transcendental (Lindemann).
+- `log2 x = p/q` means `x^q = 2^p`, so the odd part of `x` is 1: only `x = 2^k`,
+  which returns `k`.
+- `log10 x = p/q`, in lowest terms, means `x^q = 2^p 5^p`. For `p < 0` the right
+  side has a factor 5 in its denominator, which no power of a double has. For
+  `p >= 0` the odd part of `x` is `5^(p/q)` and the rest `2^(p/q)`, so `q = 1`: only
+  `x = 10^k`, a double for `k = 0..22`, which returns `k`.
+
+So some precision suffices. Which one, as a relative accuracy:
+
+| Function | Enough | By |
+| --- | --- | --- |
+| `exp` | `2^-158` (`2^-113` for `\|x\| >= 2^-30`) | Lefèvre and Muller's exhaustive search ("Worst cases for correct rounding of the elementary functions in double precision", 2001) |
+| `log` | `2^-118` | the same |
+| `log2` | `2^-109` | the same |
+| `log1p`, `\|x\| > 2^-51` | `2^-156` | Brisebarre, Hanrot, Muller and Zimmermann, "Correctly-rounded evaluation of a function: why, how, and at what cost?" (2025), table 4 |
+| `log1p`, `expm1`, `\|x\| <= 2^-51` | `2^-109` | exact rational arithmetic, `tools/oracle/check_tiny_breakpoints.py` |
+| `expm1` elsewhere, `log10` | not proven | no published figure found |
+
+The slow path has `2^-240`. For `exp`, `log`, `log2` and `log1p` the correctness of
+every result therefore rests on the error bounds below and on those searches.
+
+For `expm1` beyond `2^-51` and `log10` the 2025 article says that the hardest cases
+are known, but it gives no figure for these two and we found none elsewhere. So
+it is not proven here that `2^-240` decides every argument. What is certain is
+that the slow test is made each time, and that if it failed the rounding of the
+approximation would be returned: one of the two doubles around the value, with
+an error of at most `0.5 + 2^-186` ulp. The caller is not told. If the bits of the
+values behave as random ones, the chance that even one double is such an
+argument is about `2^-120`. No corpus value is undecided, and the hardest found
+by a random search of some `10^9` arguments are `2^-85` (`expm1`) and `2^-87` (`log10`)
+from a midpoint.
 
 **exp, fast path.** `x = n ln2/128 + r + rl`, where `x - n L1` is exact and
 `r + rl` is the exact sum of it and `-fl(n L2)`, so the reduced argument is wrong
@@ -148,6 +177,19 @@ spacing (scaled), so the same test rounds it once.
 (`tools/oracle/gen_cr_constants.py`). Truncation errors of `ln 2` and `k ln2`
 are below `2^-244`, the series and squarings below `2^-249`.
 
+**expm1, fast path.** Below `2^-5`, `x + x^2/2 + c3`, with `x^2` an exact pair, the
+first sum exact and `c3 = x^3 (1/6 + ... + x^7/10!)`: remainder below `2^-62 c3`,
+rounding below `5.1 u c3`, and `u c3 + 2^-104 x` for the sums of low parts. `E` is
+`2^-49 |c3| + 2^-99 |expm1 x|`. From `2^-5` on, the fast path of `exp` and an exact
+subtraction of 1: its error `2^-67 exp x`, and one rounding of low parts, below
+`2^-100` of the value since `exp x <= 32.6 |expm1 x|`. `E` is
+`2^-66 exp x + 2^-99 |expm1 x|`. From `2^100` on the 1 is dropped. From -40 down the
+result is -1.
+
+**expm1, slow path.** Below 1/2 the Taylor series, 50 terms, in `x` itself:
+relative error below `2^-252`. Otherwise the slow `exp x` less 1, which multiplies
+the error by at most 2.55: below `2^-241`.
+
 **log, fast path.** `x = 2^e m`, `m` in `[0.707, 1.414)`, cut into 128 rows. Row
 `j` holds a 26-bit multiplier `c` near `1/m` and `t = -log c`, its high part a
 multiple of `2^-41`. `z = c m - 1 = zh + zl` is exact (two exact products,
@@ -162,18 +204,45 @@ so near 1 nothing cancels.
 **log, slow path.** `log m = 2 atanh((m - 1)/(m + 1))`, the series to the 101st
 power, plus `e ln2`: relative error below `2^-249`.
 
-**Cost.** The slow path is some thousands of times the fast one. The fast test
-fails for about one argument in 4096 (exp) and fewer (log) over the range, and
-more often next to 0 (exp) and 1 (log), where many values really are next to a
-double or a midpoint.
+**log1p, fast path.** Below `2^-7`, the sum above with `z = x`, `e = 0` and `t = 0`, so
+nothing cancels. Otherwise `1 + x = s + d` exactly, and `log1p x = log s + d/s` to
+within `2^-107`; taking it in rounds below `2^-105`, and `|log s| > 2^-7.1`, so this
+adds less than `2^-97` of the value. From `2^100` on the 1 is dropped.
+
+**log1p, slow path.** The slow logarithm of the 256-bit `1 + x`, which is exact up
+to `2^200` and truncated below `2^-255` beyond: relative error below `2^-249`.
+
+**log2 and log10.** `log x` as a pair times `1/ln 2` or `1/ln 10` as a pair within
+`2^-105` (`tools/oracle/fit_logbase.py`): the high product is exact and the others
+round below `2^-104`. `E` is the scaled bound of `log x`, which has more than that to
+spare. The slow path multiplies by a 256-bit reciprocal: below `2^-248`.
+
+**Tiny arguments.** Below `2^-54`, `expm1 x` and `log1p x` round to `x`: the difference
+is below `2^-54.9 |x|`, and no midpoint is nearer than `2^-54 |x|`. They return the
+input bits, with inexact, and underflow when the result is subnormal; a zero
+keeps its sign and raises nothing.
+
+**Cost.** The slow path is about a thousand times the fast one. The fast test
+fails for about one argument in 2000 to 4096 (exp, expm1) and fewer (the
+logarithms) over the range, and more often next to 0 (exp, expm1, log1p) and 1
+(log, log2, log10), where many values really are next to a double or a midpoint.
 
 **Special values** are C99 Annex F's, which are also those of ECMA-262 17th
-edition, clause 21.3, for `Math.exp` and `Math.log`.
+edition, clause 21.3, for `Math.exp`, `expm1`, `log`, `log1p`, `log2` and `log10`; the
+two do not differ for any of the six. Both keep the sign of a zero in `expm1` and
+`log1p`, give -1 for `expm1(-inf)`, -infinity for `log1p(-1)` and for the other
+logarithms of either zero, +0 for the logarithm of 1, and NaN below the domain.
+Annex F adds the exceptions, which ECMAScript has no way to see, and ECMA-262
+leaves every other value implementation-approximated.
 
 **Checks.** `testCorrect_rounding` matches every MPFR corpus value bit for bit,
-through both paths separately, holds the fast paths to half their bounds against
-the slow ones, holds the slow ones to `2^-238` in `exp a exp b = exp(a + b)` and
-`log a + log b = log(a b)` over exact arguments, and requires near-midpoint
+through both paths separately, and requires the slow test to decide each one; the
+corpora hold the published hardest arguments and the hardest a random search
+found. It holds the fast paths to half their bounds against the slow ones. It
+holds the slow ones to `2^-238` in identities over exact arguments:
+`exp a exp b = exp(a + b)`, `(1 + expm1 a)(1 + expm1 b) = 1 + expm1(a + b)`,
+`log a + log b = log(a b)` in the three bases, `log1p a + log1p b = log1p(a + b + a b)`,
+and the exact logarithms of the powers of 2 and 10. It requires near-midpoint
 arguments to take the slow path. `check-planted` shows it failing on planted
 defects in each path.
 
@@ -969,28 +1038,16 @@ call measurements, not application throughput or compiler-inlined comparisons.
 
 ## Binary and decimal logarithms
 
-`gmath_log2` and `gmath_log10` normalize the existing `log_dd` result without
-rounding its sum, multiply the high part by the high reciprocal with Dekker's
-exact residual, retain all low/cross terms, and round at the last addition.
+`gmath_log2` and `gmath_log10` are correctly rounded and described with `gmath_log`
+above. A subnormal is normalized there by integer bits, not by a multiplication
+by 2^52: Clang speculated that multiplication on huge normal inputs and raised a
+spurious overflow. GCC and Clang are both checked for value and exception
+behavior. This section is about `gmath_log2f`, within one float ulp.
+
 `tools/oracle/fit_logbase.py` generates 1/ln(2) and 1/ln(10) as double-double
 constants at 240 bits and checks them independently with MPFR to better than
-2^-105 relative. Existing log, exp and pow expression ordering and constants
-are unchanged.
-
-The shared logarithm arithmetic body is factored into `log_dd_parts`, with
-the original natural-log wrapper retaining its original normalization sequence.
-New base-log callers normalize subnormals by integer bits, producing exactly
-the same bits as multiplying by 2^52 and an exponent adjustment of -52. This
-also avoids a Clang optimization that speculated that floating multiplication
-on huge normal inputs and raised a spurious overflow. GCC and Clang are both
-checked for value and exception behavior.
-
-The precision reserve comes from the documented approximately 2^-67 relative
-accuracy of `log_dd`; after normalization the low-product roundoffs are about
-2^-106 of the result. This gives substantial margin beyond the final half-ulp
-rounding, while the public target remains one ulp and requires round-to-nearest.
-Positive binary powers are detected before logarithm arithmetic and return
-their exact exponent, including all subnormal powers, without inexact.
+2^-105 relative. Positive binary powers are detected before logarithm arithmetic
+and return their exact exponent without inexact.
 
 The first float version reused the full double kernel and was over five times
 host log2f on common inputs. The final path uses the same table but takes
@@ -1021,8 +1078,9 @@ The MPFR600/mpmath640 oracle rounds rationals directly to the target precision
 and stores signed error in target-format ulps. It tests binary powers and
 neighbors, all table boundaries, values near 1, decimal powers, subnormals and
 seeded random values. A separate seed with over 322,000 reference inputs across
-the three functions measured maxima of approximately 0.5 ulp. Tests enforce a
-0.51-ulp regression margin in addition to the public one-ulp contract.
+the three functions measured maxima of approximately 0.5 ulp. Tests require the
+two double functions to match bit for bit, and enforce a 0.51-ulp regression
+margin for `log2f` in addition to the public one-ulp contract.
 
 That larger sample is reproducible from the math directory (same build prefix
 as the library):
@@ -1032,15 +1090,13 @@ python3 tools/oracle/oracle.py logbase --out build/linux/logbase-soak --seed 179
 GMATH_LOGBASE_CORPUS_DIR=build/linux/logbase-soak build/linux/release/apps/testLogbase --gtest_brief=1
 ```
 
-It contains 109,900 inputs for each double function and 102,462 float inputs.
-Maxima were 0.499999 ulp for log2 at `0x1.a2957c16ec1fbp-794`, 0.499998 for
-log10 at `0x1.03baa165b08ebp+434`, and 0.499996 for log2f at
-`0x1.e13a74p+50`. The sample and results are numerical evidence, not a proof
-of correct rounding for all inputs.
+It contains 109,919 inputs for each double function and 102,462 float inputs.
+The `log2f` maximum was 0.499996 ulp at `0x1.e13a74p+50`: numerical evidence, not a
+proof of correct rounding for all inputs.
 
 Scalar-call timing on the Core 7 150U, GCC 14.2/glibc 2.41, `-O2`, one CPU
-pinned and best of 200 repeats remains mixed: common log2 is about 3.3 times
-libm and log10 about 1.7--1.8 times; native log2f is about 1.6--1.8 times.
+pinned and best of 200 repeats remains mixed: native log2f is about 1.6--1.8 times
+libm on common inputs.
 Binary powers are faster, and subnormal float log2 is much faster in this
 measurement. Dedicated base tables/kernels remain a performance opportunity;
 dependency coverage here must not be presented as a general speed win.

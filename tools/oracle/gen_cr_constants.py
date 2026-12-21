@@ -26,13 +26,29 @@ def ln2_fixed(bits):
     return total >> GUARD
 
 
-def rmp(value_bits):
-    """The initializer of a 256-bit value in [1/2, 1), truncated."""
-    words = ["0x%08xu" % ((value_bits >> (32 * i)) & 0xFFFFFFFF) for i in range(8)]
-    return "{{%s,\n    %s}, -1, 0}" % (", ".join(words[:4]), ", ".join(words[4:]))
+def ln10_fixed(bits):
+    """ln 10 * 2^bits, from ln 10 = 3 ln 2 + ln(5/4) and ln(5/4) = 2 atanh(1/9)."""
+    one = 1 << (bits + GUARD)
+    atanh = sum(one // (9 ** (2 * k + 1) * (2 * k + 1)) for k in range(bits))
+    return 3 * ln2_fixed(bits) + (2 * atanh >> GUARD)
+
+
+def inverse(value, bits):
+    """2^(2 bits) / value: the reciprocal of a fixed-point value."""
+    return (1 << (2 * bits)) // value
+
+
+def rmp(value, bits):
+    """The initializer of the positive value / 2^bits, truncated to 256 bits."""
+    cut = value.bit_length() - 256
+    mantissa = value >> cut
+    words = ["0x%08xu" % ((mantissa >> (32 * i)) & 0xFFFFFFFF) for i in range(8)]
+    return "{{%s,\n    %s}, %d, 0}" % (", ".join(words[:4]), ", ".join(words[4:]), value.bit_length() - 1 - bits)
 
 
 def main():
+    bits = 384
+    ln2 = ln2_fixed(bits)
     print("""/* SPDX-License-Identifier: LGPL-3.0-only
  * Copyright (C) 2026 Corey Pennycuff
  *
@@ -45,10 +61,19 @@ def main():
 
 #include "remaining_mp.h"
 
-/* ln 2, truncated toward zero to 256 bits (the rmp format of remaining_mp.h). */
+/* Truncated toward zero to 256 bits (the rmp format of remaining_mp.h). */
+
+/* ln 2 */
 static const rmp gmath_cr_ln2 = %s;
 
-#endif /* GHOTI_IO_GMATH_CR_CONSTANTS_H */""" % rmp(ln2_fixed(256)))
+/* 1 / ln 2 */
+static const rmp gmath_cr_inv_ln2 = %s;
+
+/* 1 / ln 10 */
+static const rmp gmath_cr_inv_ln10 = %s;
+
+#endif /* GHOTI_IO_GMATH_CR_CONSTANTS_H */""" % (
+        rmp(ln2, bits), rmp(inverse(ln2, bits), bits), rmp(inverse(ln10_fixed(bits), bits), bits)))
 
 
 if __name__ == "__main__":

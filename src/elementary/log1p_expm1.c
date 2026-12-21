@@ -18,9 +18,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** @file Cancellation-safe logarithm/exponential family.
+/** @file Cancellation-safe Float log1p and expm1, evaluated in Double pairs.
  * Independently derived from log(1+x)=2*atanh(x/(2+x)) and the exponential
- * Taylor series, with ln2 reduction. Existing exp/log kernels stay unchanged.
+ * Taylor series, with ln2 reduction. The Double functions are in exp_log.c.
  */
 #include <ghoti.io/math/elementary.h>
 #include "elem_common.h"
@@ -69,22 +69,16 @@ static gmath_pair plus_log(double x) {
     gmath_pair arg={x,0.0};
     return plus_log_series(plus_div(arg,gmath_two_sum(2.0,x)));
   }
-  /* For x>=2^60, omitting +1 costs <2^-60 in log, below2^-13 ULP.
-   * Never form 1+DBL_MAX or a tiny reciprocal/correction on this path.
+  /* The addition rounds below 2^-53, at most 2^-28 of a Float ULP of the
+   * logarithm of a sum outside [0.5,1.5].
    */
-  gmath_pair sum={x,0.0};
-  if(x<0x1p60)sum=gmath_two_sum(1.0,x);
-  uint64_t bits=gmath_bits(sum.hi);int exponent=(int)(bits>>52)-1023;
+  double sum=1.0+x;
+  uint64_t bits=gmath_bits(sum);int exponent=(int)(bits>>52)-1023;
   double m=gmath_double((bits&UINT64_C(0x000fffffffffffff))|UINT64_C(0x3ff0000000000000));
   gmath_pair numerator={m-1.0,0.0};
   gmath_pair value=plus_log_series(plus_div(numerator,gmath_two_sum(m,1.0)));
   gmath_pair ed={gmath_small_int(exponent),0.0};
-  value=plus_add(plus_mul(ed,plus_ln2),value);
-  if(sum.lo!=0.0) {
-    gmath_pair correction={sum.lo/sum.hi,0.0};
-    value=plus_add(value,correction);
-  }
-  return value;
+  return plus_add(plus_mul(ed,plus_ln2),value);
 }
 
 /* expm1(r) on |r|<=~ln2/2. Twenty-five Taylor terms leave ample
@@ -103,40 +97,13 @@ static gmath_pair plus_exp(double x) {
   gmath_pair value=plus_exp_series(r);
   if(!exponent)return value;
   gmath_pair one={1.0,0.0};value=plus_add(one,value);
-  /* Scaling by powers of two is exact in these bounded normal ranges.
-   * Do not use Dekker splitting/products on reconstructed huge operands.
-   */
-  if(exponent==1024)value=plus_times(plus_times(value,0x1p1023),2.0);
-  else value=plus_times(value,plus_power(exponent));
+  /* Scaling by powers of two is exact in this bounded normal range. */
+  value=plus_times(value,plus_power(exponent));
   gmath_pair minus_one={-1.0,0.0};return plus_add(value,minus_one);
 }
 static void plus_inexact(void) {
   volatile double one=1.0,tiny=0x1p-54;
   volatile double ignored=one+tiny;(void)ignored;
-}
-static double plus_double(double x,int exponential) {
-  uint64_t word=gmath_bits(x),a=word&GMATH_ABS_MASK;
-  if(a>GMATH_INF_BITS) {
-    if(!(a&UINT64_C(0x0008000000000000)))(void)gmath_invalid();
-    return gmath_double(GMATH_QNAN_BITS);
-  }
-  if(!a)return gmath_double(word);
-  if(exponential) {
-    if(a==GMATH_INF_BITS)return word&GMATH_SIGN_BIT?-1.0:x;
-    if(x>=gmath_double(UINT64_C(0x40862e42fefa39f0)))return gmath_overflow(0);
-    if(x<=-40.0){plus_inexact();return -1.0;}
-  } else {
-    if(word==UINT64_C(0xbff0000000000000))return gmath_div_by_zero(GMATH_SIGN_BIT);
-    if((word&GMATH_SIGN_BIT)&&a>UINT64_C(0x3ff0000000000000))return gmath_invalid();
-    if(a==GMATH_INF_BITS)return x;
-  }
-  if(a<UINT64_C(0x3c30000000000000)) {
-    if(a<UINT64_C(0x0010000000000000))(void)gmath_underflow(0);
-    else plus_inexact();
-    return gmath_double(word);
-  }
-  plus_inexact();gmath_pair result=exponential?plus_exp(x):plus_log(x);
-  return result.hi+result.lo;
 }
 static uint32_t plus_fbits(float x) {uint32_t u;memcpy(&u,&x,4);return u;}
 static float plus_float_of(uint32_t u) {float x;memcpy(&x,&u,4);return x;}
@@ -170,7 +137,5 @@ static float plus_float(float x,int exponential) {
   plus_inexact();gmath_pair result=exponential?plus_exp((double)x):plus_log((double)x);
   return (float)(result.hi+result.lo);
 }
-double gmath_log1p(double x){return plus_double(x,0);}
-double gmath_expm1(double x){return plus_double(x,1);}
 float gmath_log1pf(float x){return plus_float(x,0);}
 float gmath_expm1f(float x){return plus_float(x,1);}

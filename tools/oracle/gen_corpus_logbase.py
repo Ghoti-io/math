@@ -24,6 +24,20 @@ SIGN = 0x8000000000000000
 INF = 0x7ff0000000000000
 QNAN = 0x7ff8000000000000
 
+# Arguments whose log2 or log10 lies next to the midpoint of two doubles.  The
+# first two are the worst cases of log2 for all rounding modes (Lefevre and
+# Muller, "Worst cases for correct rounding of the elementary functions in double
+# precision", 2001, table 7); the others are the hardest a search of 3.4e9 random
+# arguments found: next to a midpoint to between 2^-80 and 2^-87 of the value.
+HARD = (0x1fe61555f75885b4, 0x5ff61555f75885b4,
+        # log2
+        0x3fedf5afdcdf96b4, 0x4066e576a5c8135e, 0x40655545d7d198b5, 0x41cf26f91e608432,
+        0x3ecbe0aa9e8eca49, 0x3f0f17b5a5368567, 0x6453e38fba58d737, 0x41af4a4e003afbc7,
+        # log10
+        0x5333af43a502640f, 0x465eadddcd2da97d, 0x417155464f707121, 0x3f4c8961364296d6,
+        0x505f9f13bdd9f505, 0x671682a913dd840b, 0x3e5f86167595c8c7, 0x3edfc4e9f2718d43,
+        0x00000532d908dfff)
+
 
 def bits(x):
     return struct.unpack('>Q', struct.pack('>d', x))[0]
@@ -188,6 +202,9 @@ def inputs(single, seed, count, fresh):
             add(raw)
     for _ in range(32 if fresh else 100):
         add((rng.randrange(1, inf)) | sign)
+    if not single:
+        for raw in HARD:
+            add(raw)
     return words
 
 

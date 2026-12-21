@@ -10,6 +10,8 @@
 # published by the Free Software Foundation.
 """Show that the atan2/exp/log/pow/hypot checks fail on planted defects (CAP-1).
 
+exp stands for exp and expm1, log for log, log1p, log2 and log10.
+
 The companion of check-planted.py for src/elementary/exp_log.c, explog.c,
 atan2.c and hypot.c.  A test that has never been seen to fail may measure nothing.  For
 each defect below, this builds a copy of src/elementary with one literal
@@ -287,7 +289,7 @@ def main():
                 return None
         return d
 
-    DEPENDS = {"exp_log": ("exp_log.c", "explog_tables.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "elem_common.h"),
+    DEPENDS = {"exp_log": ("exp_log.c", "explog_tables.h", "logbase_constants.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "elem_common.h"),
                "explog": ("explog.c", "explog_tables.h", "logbase_constants.h", "elem_common.h"),
                "atan2": ("atan2.c", "atan2_table.h", "elem_common.h"),
                "hypot": ("hypot.c", "hypot_table.h", "sqrt_impl.h", "elem_common.h")}
@@ -562,13 +564,14 @@ def main():
     # ----- special: exp, log, pow, atan2, hypot branches -----
     sp = lambda name, patches, *tests: expect_test_fails(name, patches, wanted=tests)
     X = "exp_log.c"
+    log_end = "\n  }\n  return x; /* +infinity */\n}\n\ndouble gmath_log(double x) {"  # of the special values the logarithms share
     sp("special/exp(-inf) is not zero", [(X, "return x > 0 ? x : 0.0;", "return x;")], "Elementary.ExpSpecialValuesOverflowUnderflowAndSubnormals")
-    sp("special/exp(NaN) is not quiet", [(X, "return gmath_nan_of(x);\n  }\n  if (ab == GMATH_INF_BITS) {", "return x;\n  }\n  if (ab == GMATH_INF_BITS) {")], "Elementary.ExpSpecialValuesOverflowUnderflowAndSubnormals", "Elementary.NonFiniteArgumentsGiveTheSameQuietNan", ORACLE_TEST)
+    sp("special/exp(NaN) is not quiet", [(X, "return gmath_nan_of(x);\n  }\n  if (ab == GMATH_INF_BITS) {\n    return x > 0 ? x : 0.0;", "return x;\n  }\n  if (ab == GMATH_INF_BITS) {\n    return x > 0 ? x : 0.0;")], "Elementary.ExpSpecialValuesOverflowUnderflowAndSubnormals", "Elementary.NonFiniteArgumentsGiveTheSameQuietNan", ORACLE_TEST)
     sp("special/exp overflow raises no exception", [(X, "    return gmath_overflow(0);\n  }\n  if (x < GMATH_CR_EXP_UNDER) {", "    return gmath_double(GMATH_INF_BITS);\n  }\n  if (x < GMATH_CR_EXP_UNDER) {")], "Elementary.ExpExceptions")
     sp("special/exp underflow raises no exception", [(X, "    return gmath_underflow(0);\n  }\n  return gmath_cr_exp_finite(x);", "    return 0.0;\n  }\n  return gmath_cr_exp_finite(x);")], "Elementary.ExpExceptions")
-    sp("special/log(0) is invalid, not divide-by-zero", [(X, "      return gmath_div_by_zero(GMATH_SIGN_BIT);", "      return gmath_invalid();")], "Elementary.LogSpecialValuesAndExceptions")
-    sp("special/log(-1) is -inf", [(X, "    if (xb & GMATH_SIGN_BIT) {\n      return gmath_invalid();", "    if (xb & GMATH_SIGN_BIT) {\n      return gmath_div_by_zero(GMATH_SIGN_BIT);")], "Elementary.LogSpecialValuesAndExceptions")
-    sp("special/log(+inf) is NaN", [(X, "    return x; /* +infinity */", "    return gmath_invalid();")], "Elementary.LogSpecialValuesAndExceptions")
+    sp("special/log(0) is invalid, not divide-by-zero", [(X, "  if ((xb & GMATH_ABS_MASK) == 0) {\n    return gmath_div_by_zero(GMATH_SIGN_BIT);", "  if ((xb & GMATH_ABS_MASK) == 0) {\n    return gmath_invalid();")], "Elementary.LogSpecialValuesAndExceptions")
+    sp("special/log(-1) is -inf", [(X, "    return gmath_invalid();" + log_end, "    return gmath_div_by_zero(GMATH_SIGN_BIT);" + log_end)], "Elementary.LogSpecialValuesAndExceptions")
+    sp("special/log(+inf) is NaN", [(X, log_end, log_end.replace("return x;", "return gmath_invalid();"))], "Elementary.LogSpecialValuesAndExceptions")
     sp("special/pow(x, 0) is NaN for NaN", [(E, "  if (ay == 0 || xb == one) {\n    return 1.0;\n  }", "  if (ay == 0 && ax == GMATH_INF_BITS) {\n    return 1.0;\n  }\n  if (xb == one) {\n    return 1.0;\n  }")], "Elementary.PowSpecialValues")
     sp("special/pow(1, NaN) is NaN", [(E, "  if (ay == 0 || xb == one) {\n    return 1.0;\n  }", "  if (ay == 0) {\n    return 1.0;\n  }")], "Elementary.PowSpecialValues", ORACLE_TEST)
     sp("special/pow(-1, inf) is NaN", [(E, "    if (ax == one) {\n      return 1.0; /* pow(-1, +-inf) */\n    }", "    if (ax == one) {\n      return gmath_invalid();\n    }")], "Elementary.PowSpecialValues")
@@ -595,8 +598,12 @@ def main():
     # ----- correct rounding: the two paths of exp_log.c -----
     X = "exp_log.c"
     R = lambda name, old, new, *tests: expect_rounding_test_fails("rounding/" + name, [(X, old, new)], *tests)
-    corpus_tests = ("ExpCorpusBitForBit", "LogCorpusBitForBit")
+    test_fails = lambda fn: "if (!gmath_cr_test(v.hi, v.lo, err, &y)) {\n    return gmath_cr_slow_result(" + fn
+    trusted = lambda fn: (test_fails(fn), test_fails(fn).replace("&y)) {", "&y) && err < 0) {"))
     exp_bound, log_bound = "ExpFastPathStaysWithinItsBound", "LogFastPathStaysWithinItsBound"
+    expm1_bound, log1p_bound = "Expm1FastPathStaysWithinItsBound", "Log1pFastPathStaysWithinItsBound"
+    log2_bound, log10_bound = "Log2FastPathStaysWithinItsBound", "Log10FastPathStaysWithinItsBound"
+
     R("exp bound far too small", "#define GMATH_CR_EXP_ERROR 0x1p-66", "#define GMATH_CR_EXP_ERROR 0x1p-90", exp_bound, "NearMidpointsTakeTheSlowPath")
     R("exp fast path trusted for every argument", "if (!gmath_cr_test(v.hi, v.lo, e, &y)) {", "if (!gmath_cr_test(v.hi, v.lo, e, &y) && e < 0) {", "ExpCorpusBitForBit")
     R("exp Taylor term r^6/720 wrong", "r * (1.0 / 720.0)", "r * (1.0 / 600.0)", exp_bound)
@@ -605,19 +612,53 @@ def main():
     R("exp subnormal result rounded twice", "if (k <= -1022 && (k < -1022", "if (k <= -1080 && (k < -1022", "ExpCorpusBitForBit")
     R("exp overflow scale in one step", "  if (k >= 1023) {", "  if (k >= 4000) {", "ExpCorpusBitForBit")
     R("exp certain overflow at 709", "#define GMATH_CR_EXP_OVER 710.0", "#define GMATH_CR_EXP_OVER 709.0", "ExpCorpusBitForBit")
-    R("exp slow series too short", "for (unsigned i = 32; i > 0; --i) {", "for (unsigned i = 24; i > 0; --i) {", "SlowPathsMeetTheirBound")
+    R("exp slow series too short", "for (unsigned i = 32; i > 0; --i) {", "for (unsigned i = 24; i > 0; --i) {", "ExpSlowPathMeetsItsBound")
     R("exp slow squared twice", "for (int i = 0; i < 3; ++i) {", "for (int i = 0; i < 2; ++i) {", "ExpCorpusBitForBit")
-    R("log fast path trusted for every argument", "if (!gmath_cr_test(v.hi, v.lo, err, &y)) {", "if (!gmath_cr_test(v.hi, v.lo, err, &y) && err < 0) {", "LogCorpusBitForBit")
-    R("log bound far too small", "0x1p-49 +", "0x1p-80 +", log_bound)
+
+    R("expm1 fast paths trusted for every argument", *trusted("gmath_cr_expm1_mp"), "Expm1CorpusBitForBit")
+    R("expm1 series bound far too small", "* 0x1p-49 +\n         gmath_double(gmath_bits(v.hi) & GMATH_ABS_MASK) * 0x1p-99;", "* 0x1p-80 +\n         gmath_double(gmath_bits(v.hi) & GMATH_ABS_MASK) * 0x1p-99;", expm1_bound)
+    R("expm1 series bound without its last term", "* 0x1p-49 +\n         gmath_double(gmath_bits(v.hi) & GMATH_ABS_MASK) * 0x1p-99;", "* 0x1p-49;", expm1_bound, "NearMidpointsTakeTheSlowPath")
+    R("expm1 series term x^10/10! wrong", "x * (1.0 / 3628800.0)", "x * (1.0 / 2.0)", expm1_bound)
+    R("expm1 series term x^3/6 wrong by 2^-45", "p = 1.0 / 6.0 + x *", "p = (1.0 + 0x1p-45) / 6.0 + x *", expm1_bound)
+    R("expm1 series x^2 low part dropped", "(s.lo + 0.5 * sq.lo) + c3", "s.lo + c3", expm1_bound)
+    R("expm1 series taken up to 1/4", "#define GMATH_CR_EXPM1_SERIES 0x1p-5", "#define GMATH_CR_EXPM1_SERIES 0x1p-2", expm1_bound)
+    R("expm1 low part of exp x dropped", "h.lo + w.lo * scale", "h.lo", expm1_bound)
+    R("expm1 low part of exp x - 1 dropped", "h.lo + w.lo * scale", "w.lo * scale", expm1_bound)
+    R("expm1 without the 1 from 2^20 on", "if (n >= 100) {", "if (n >= 20) {", expm1_bound, "Expm1CorpusBitForBit")
+    R("expm1 slow series too short", "for (unsigned i = 50; i > 1; --i) {", "for (unsigned i = 40; i > 1; --i) {", "Expm1SlowPathMeetsItsBound")
+    R("expm1 slow series taken up to 4", "if (x >= 0.5 || x <= -0.5) {", "if (x >= 4.0 || x <= -4.0) {", "Expm1SlowPathMeetsItsBound")
+    R("expm1 slow as exp x - 1 everywhere", "if (x >= 0.5 || x <= -0.5) {", "if (x != 0.0) {", "Expm1SlowPathMeetsItsBound")
+
+    R("log fast path trusted for every argument", *trusted("gmath_cr_log_mp"), "LogCorpusBitForBit")
+    R("log bound far too small", "* 0x1p-49 +\n         gmath_double(gmath_bits(v.hi) & GMATH_ABS_MASK) * 0x1p-76;", "* 0x1p-80 +\n         gmath_double(gmath_bits(v.hi) & GMATH_ABS_MASK) * 0x1p-76;", log_bound)
     R("log Taylor term zh^7/7 wrong", "double p = 1.0 / 7.0", "double p = 1.0 / 6.5", log_bound)
     R("log zl dropped", "+ zl * (1.0 - zh * (1.0 - zh));", "+ 0.0 * zl;", log_bound)
     R("log zl not divided by 1 + zh", "+ zl * (1.0 - zh * (1.0 - zh));", "+ zl;", log_bound)
     R("log zh^2 low part dropped", "- 0.5 * sq.lo) + c3;", "- 0.0 * sq.lo) + c3;", log_bound)
     R("log low half of m dropped", "double ml = m - mh;", "double ml = m - m;", log_bound, "LogCorpusBitForBit")
     R("log slow series too short", "for (int i = 49; i >= 0; --i) {", "for (int i = 8; i >= 0; --i) {", "LogCorpusBitForBit")
-    R("log slow series short of its bound", "for (int i = 49; i >= 0; --i) {", "for (int i = 40; i >= 0; --i) {", "SlowPathsMeetTheirBound")
+    R("log slow series short of its bound", "for (int i = 49; i >= 0; --i) {", "for (int i = 40; i >= 0; --i) {", "LogSlowPathsMeetTheirBound", "Log1pSlowPathMeetsItsBound")
+    R("log slow m not centered on 1", "y.e + (y.w[7] > 0xb504f333u)", "y.e", "LogSlowPathsMeetTheirBound")
     R("log subnormal exponent off by one", "adj = -52;", "adj = -53;", "LogCorpusBitForBit")
-    expect_rounding_test_fails("rounding/ln2 constant wrong in word 6", [("cr_constants.h", "0xd1cf79abu", "0xd1cf79acu")], "TheLn2ConstantIsItsSeries")
+
+    R("log1p fast path trusted for every argument", *trusted("gmath_cr_log1p_mp"), "Log1pCorpusBitForBit")
+    R("log1p rounding error of 1 + x dropped", "v.lo + s.lo / s.hi", "v.lo", log1p_bound, "Log1pCorpusBitForBit")
+    R("log1p z = x taken up to 1/16", "gmath_bits(0x1p-7)", "gmath_bits(0x1p-4)", log1p_bound)
+    R("log1p z = x never taken", "gmath_bits(0x1p-7)", "gmath_bits(0x1p-50)", log1p_bound)
+    R("log1p without the 1 from 2^40 on", "if (x < 0x1p100) {", "if (x < 0x1p40) {", log1p_bound, "Log1pCorpusBitForBit")
+    R("log1p slow from a rounded 1 + x", "rm_add(rm_uint(1), rm_raw(gmath_bits(x), 52, 1023))", "rm_raw(gmath_bits(1.0 + x), 52, 1023)", "Log1pCorpusBitForBit")
+
+    R("log2 fast path trusted for every argument", *trusted("gmath_cr_log_rebase_mp(x, gmath_cr_inv_ln2)"), "Log2CorpusBitForBit")
+    R("log10 fast path trusted for every argument", *trusted("gmath_cr_log_rebase_mp(x, gmath_cr_inv_ln10)"), "Log10CorpusBitForBit")
+    R("log2 and log10 error not scaled", "  *err *= ih;\n", "  *err *= 0.125;\n", log2_bound, log10_bound)
+    R("log2 and log10 reciprocal's low part dropped", "(v.hi * il + v.lo * ih)", "(0.0 * il + v.lo * ih)", log2_bound, log10_bound)
+    R("log2 and log10 low part of log x dropped", "(v.hi * il + v.lo * ih)", "(v.hi * il)", log2_bound, log10_bound)
+    R("log2 and log10 product rounded", "p.lo + (v.hi * il", "0.0 * p.lo + (v.hi * il", log2_bound, log10_bound)
+
+    C = lambda name, old, new, *tests: expect_rounding_test_fails("rounding/" + name, [("cr_constants.h", old, new)], *tests)
+    C("ln2 constant wrong in word 6", "0xd1cf79abu", "0xd1cf79acu", "TheLn2ConstantIsItsSeries")
+    C("1/ln2 constant wrong in word 0", "0xd1a13247u", "0xd2a13247u", "LogSlowPathsMeetTheirBound")
+    C("1/ln10 constant wrong in word 0", "0xf78ea53cu", "0xf88ea53cu", "LogSlowPathsMeetTheirBound")
     expect_rounding_test_fails("rounding/rounding test always satisfied", [("cr_driver.h", "return low == high;", "return low == high || e > 0;")], "ExpCorpusBitForBit", "LogCorpusBitForBit")
     rtc = table_variant("rounding-control", [], ROUNDING_TEST)
     if rtc is not None:

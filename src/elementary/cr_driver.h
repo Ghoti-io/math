@@ -50,6 +50,10 @@
  * round to one double, that is the rounding of v: rounding is monotone, and the
  * 2^-100 |h| of slack covers the rounding of l - e and of l + e, which is at
  * most 2^-53 (|l| + e).  Returns 1 and stores the double, or returns 0.
+ *
+ * It raises inexact whatever it returns, for e > 0: the four operations cannot
+ * all be exact, since low and high would then differ by 2 e, which is neither 0
+ * nor a multiple of the spacing at h.
  */
 static inline int gmath_cr_test(double h, double l, double e, double * out) {
   double low = h + (l - e);

@@ -310,7 +310,8 @@ GMATH_API long double gmath_logl(long double x);
 GMATH_API float gmath_logf(float x);
 
 /**
- * @brief The base-two logarithm of @p x, within 1 ulp of the true value.
+ * @brief The base-two logarithm of @p x, correctly rounded: the double nearest
+ * to the true value, ties to even.
  *
  * Round to nearest is assumed, as for the other elementary kernels. Positive
  * binary powers, including subnormals, return their exact integer exponent
@@ -332,12 +333,18 @@ GMATH_API double gmath_log2(double x);
 GMATH_API long double gmath_log2l(long double x);
 
 /**
- * @brief The base-ten logarithm of @p x, within 1 ulp of the true value.
+ * @brief The base-ten logarithm of @p x, correctly rounded: the double nearest
+ * to the true value, ties to even.
  *
  * The special values and default rounding-mode assumption follow ::gmath_log2.
- * log10(1) is exact +0 without exceptions. Other positive finite inputs may
- * raise inexact, including when their rounded result is an integer. errno and
- * incoming exceptions are preserved.
+ * The powers of ten that are doubles, 1 to 1e22, return their exact exponent
+ * without exceptions. Other positive finite inputs raise inexact, including
+ * when their rounded result is an integer. errno and incoming exceptions are
+ * preserved.
+ *
+ * That the internal precision (2^-240 relative) decides every argument rests on
+ * a search with no published figure; an undecided argument would be within
+ * 0.5 + 2^-186 ulp. See "correctly rounded" in documentation/design.md.
  *
  * @param x The argument.
  * @return log10(@p x).
@@ -436,15 +443,16 @@ GMATH_API long double gmath_lgammal(long double x);
 /**
  * @brief Cancellation-safe log(1+x) and exp(x)-1 in Double and Float.
  *
- * Within one result ulp under nearest rounding; general correct/directed
- * rounding and full libm errno semantics are not promised. Signed zeros are
- * exact. Raw NaNs canonicalize; signaling NaNs add invalid only. log1p(-1)
+ * Under nearest rounding, Double results are correctly rounded (the double
+ * nearest to the true value, ties to even; for expm1 with the reservation made
+ * for ::gmath_log10) and Float results are within one ulp. Directed rounding and
+ * full libm errno semantics are not promised. Signed zeros are exact. Raw NaNs canonicalize; signaling NaNs add invalid only. log1p(-1)
  * returns negative infinity with divide-by-zero only, and values below -1
  * return canonical NaN with invalid only. log1p(+Inf) is exact. expm1(+Inf)
  * returns +Inf and expm1(-Inf) returns -1, without new flags.
  * Other valid finite nonzero inputs add inexact, underflow only for subnormal
  * rounded outputs, and overflow/inexact at expm1's nearest overflow boundary.
- * Inputs below 2^-60 magnitude (Double), 2^-26 (Float) return input bits in
+ * Inputs below 2^-54 magnitude (Double), 2^-26 (Float) return input bits in
  * every mode. Finite expm1 inputs <=-40 (Double) / <=-20 (Float) return -1;
  * finite overflow returns +Inf in every mode. Other numerical accuracy assumes
  * nearest rounding. Preserve errno, mode, incoming standard flags and coherent

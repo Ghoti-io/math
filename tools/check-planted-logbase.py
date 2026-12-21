@@ -14,15 +14,30 @@ import subprocess
 import sys
 
 SOURCE = Path('src/elementary')
-PLANTS = [
-    ('log2-reciprocal-sign', 'logbase_positive(x, GMATH_LOG2_INV_HI, GMATH_LOG2_INV_LO)', 'logbase_positive(x, -GMATH_LOG2_INV_HI, GMATH_LOG2_INV_LO)'),
-    ('log10-wrong-base', 'logbase_positive(x, GMATH_LOG10_INV_HI, GMATH_LOG10_INV_LO)', 'logbase_positive(x, GMATH_LOG2_INV_HI, GMATH_LOG2_INV_LO)'),
-    ('product-sign', 'return p.hi + tail;', 'return -p.hi + tail;'),
-    ('normal-power-exponent', 'gmath_small_int((int)(xb >> 52) - 1023)', 'gmath_small_int((int)(xb >> 52) - 1022)'),
-    ('subnormal-power-exponent', 'int e = -1074;', 'int e = -1073;'),
-    ('power-sign', '    return exact;\n  }\n  return logbase_positive', '    return -exact;\n  }\n  return logbase_positive'),
-    ('negative-invalid', '  if (xb & GMATH_SIGN_BIT) {\n    return gmath_invalid();\n  }\n  return x; /* +infinity */', '  if (xb & GMATH_SIGN_BIT) {\n    return gmath_double(GMATH_QNAN_BITS);\n  }\n  return x; /* +infinity */'),
-    ('zero-divide-flag', '    return gmath_div_by_zero(GMATH_SIGN_BIT);\n  }\n  if (xb & GMATH_SIGN_BIT)', '    return gmath_double(GMATH_SIGN_BIT | GMATH_INF_BITS);\n  }\n  if (xb & GMATH_SIGN_BIT)'),
+DOUBLE = 'exp_log.c'
+FLOAT = 'explog.c'
+HEADERS = ('elem_common.h', 'explog_tables.h', 'logbase_constants.h', 'cr_constants.h', 'cr_driver.h',
+           'remaining_mp.h')
+# Accuracy defects of log2 and log10 that no corpus value shows are planted by
+# check-planted-elem.py (its rounding family).
+DOUBLE_PLANTS = [
+    ('log2-reciprocal-sign', 'gmath_cr_log_rebase(v, GMATH_LOG2_INV_HI,', 'gmath_cr_log_rebase(v, -GMATH_LOG2_INV_HI,'),
+    ('log10-wrong-base', 'gmath_cr_log_rebase(v, GMATH_LOG10_INV_HI, GMATH_LOG10_INV_LO, &err)', 'gmath_cr_log_rebase(v, GMATH_LOG2_INV_HI, GMATH_LOG2_INV_LO, &err)'),
+    ('log2-slow-wrong-base', 'gmath_cr_log_rebase_mp(x, gmath_cr_inv_ln2)', 'gmath_cr_log_rebase_mp(x, gmath_cr_inv_ln10)'),
+    ('log10-slow-wrong-base', 'gmath_cr_log_rebase_mp(x, gmath_cr_inv_ln10)', 'gmath_cr_log_rebase_mp(x, gmath_cr_inv_ln2)'),
+    ('binary-power-inexact', '  if (m == 1.0) {', '  if (m == 0.0) {'),
+    ('binary-power-exponent', 'return gmath_small_int(e);', 'return gmath_small_int(e + 1);'),
+    ('subnormal-exponent', 'adj = -52;', 'adj = -53;'),
+    ('decimal-power-inexact', '  if (k >= 0) {', '  if (k == 0) {'),
+    ('decimal-power-range', '  if (exponent > 73) {', '  if (exponent > 72) {'),
+    ('decimal-power-estimate', '(exponent * 1233 + 4095) >> 12', '(exponent * 1233) >> 12'),
+    ('decimal-power-unchecked', 'return x == gmath_cr_ten_powers[k] ? k : -1;', 'return x >= gmath_cr_ten_powers[k] ? k : -1;'),
+    ('decimal-power-table', '1e21, 1e22}', '1e21, 1.0000000000000002e22}'),
+    ('negative-invalid', '    return gmath_invalid();\n  }\n  return x; /* +infinity */\n}\n\ndouble gmath_log(', '    return gmath_double(GMATH_QNAN_BITS);\n  }\n  return x; /* +infinity */\n}\n\ndouble gmath_log('),
+    ('zero-divide-flag', '  if ((xb & GMATH_ABS_MASK) == 0) {\n    return gmath_div_by_zero(GMATH_SIGN_BIT);', '  if ((xb & GMATH_ABS_MASK) == 0) {\n    return gmath_double(GMATH_SIGN_BIT | GMATH_INF_BITS);'),
+]
+FLOAT_PLANTS = [
+    ('float-power-exponent', 'gmath_small_int((int)(xb >> 52) - 1023)', 'gmath_small_int((int)(xb >> 52) - 1022)'),
     ('float-signaling-invalid', '      (void)gmath_invalid();\n    }\n    result = 0x7fc00000u;', '      (void)0;\n    }\n    result = 0x7fc00000u;'),
     ('float-canonical-nan', '    result = 0x7fc00000u;\n  }\n  else if (ax == 0)', '    result = 0x7fc00001u;\n  }\n  else if (ax == 0)'),
     ('float-zero-sign', 'result = 0xff800000u;', 'result = 0x7f800000u;'),
@@ -31,6 +46,7 @@ PLANTS = [
     ('float-final-exponent', 'return gmath_small_int((int)e) + logm * GMATH_LOG2_INV_HI;', 'return gmath_small_int((int)e + 1) + logm * GMATH_LOG2_INV_HI;'),
     ('float-wrong-base', 'logm * GMATH_LOG2_INV_HI;', 'logm * GMATH_LOG10_INV_HI;'),
 ]
+PLANTS = [(DOUBLE,) + plant for plant in DOUBLE_PLANTS] + [(FLOAT,) + plant for plant in FLOAT_PLANTS]
 
 
 def output_tail(path):
@@ -63,31 +79,33 @@ def main():
         probe = env['PLANT_PROBE']
     except KeyError as error:
         raise RuntimeError('missing required environment setting %s' % error) from error
-    original = (SOURCE / 'explog.c').read_text()
+    originals = {name: (SOURCE / name).read_text() for name in (DOUBLE, FLOAT)}
     run_env = dict(env, LD_LIBRARY_PATH=ld_path)
 
     def build_run(name, replacement=None):
         stage = work / name
         stage.mkdir(parents=True, exist_ok=True)
-        text = original
+        texts = dict(originals)
         if replacement is not None:
-            old, new = replacement
-            if old == new or text.count(old) != 1:
+            file, old, new = replacement
+            if old == new or texts[file].count(old) != 1:
                 raise RuntimeError('%s: replacement must match once (found %d)' %
-                                   (name, text.count(old)))
-            text = text.replace(old, new, 1)
-        (stage / 'explog.c').write_text(text)
-        for header in ('elem_common.h', 'explog_tables.h', 'logbase_constants.h'):
+                                   (name, texts[file].count(old)))
+            texts[file] = texts[file].replace(old, new, 1)
+        for header in HEADERS:
             shutil.copyfile(SOURCE / header, stage / header)
-        compile_log = stage / 'compile.log'
-        rc = command(cc + cflags + ['-I', str(stage), '-c', str(stage / 'explog.c'),
-                                   '-o', str(stage / 'explog.o')], compile_log)
-        if rc != 0:
-            raise RuntimeError('%s: compile failed:\n%s' % (name, output_tail(compile_log)))
+        objects = []
+        for file, text in texts.items():
+            (stage / file).write_text(text)
+            objects.append(str(stage / file.replace('.c', '.o')))
+            compile_log = stage / (file + '.log')
+            rc = command(cc + cflags + ['-I', str(stage), '-c', str(stage / file),
+                                       '-o', objects[-1]], compile_log)
+            if rc != 0:
+                raise RuntimeError('%s: compile failed:\n%s' % (name, output_tail(compile_log)))
         link_log = stage / 'link.log'
         binary = stage / 'testLogbase'
-        rc = command(cxx + ['-o', str(binary), test_object, str(stage / 'explog.o')] +
-                     ldflags, link_log)
+        rc = command(cxx + ['-o', str(binary), test_object] + objects + ldflags, link_log)
         if rc != 0:
             raise RuntimeError('%s: link failed:\n%s' % (name, output_tail(link_log)))
         test_log = stage / 'test.log'
@@ -104,8 +122,8 @@ def main():
         print('  ok   %s %s' % (name, 'passes' if replacement is None else 'detected'), flush=True)
 
     build_run('control')
-    for name, old, new in PLANTS:
-        build_run(name, (old, new))
+    for file, name, old, new in PLANTS:
+        build_run(name, (file, old, new))
     # Run the generator's fixed answers in its pinned image, with both base
     # choices swapped together so its independent arithmetic still agrees.
     import importlib.util

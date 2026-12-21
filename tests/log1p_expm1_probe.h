@@ -53,7 +53,7 @@ static unsigned pe_expected_flags(uint64_t x,unsigned width,unsigned exponential
 static int pe_strict(uint64_t x,unsigned width,unsigned exponential) {
   unsigned p=width==64?52:23,bias=width==64?1023:127;
   uint64_t sign=UINT64_C(1)<<(width-1),a=x&(sign-1),inf=(uint64_t)(2*bias+1)<<p;
-  uint64_t tiny=(uint64_t)(bias-(width==64?60:26))<<p;
+  uint64_t tiny=(uint64_t)(bias-(width==64?54:26))<<p;
   if(a>=inf||a<tiny)return 1;
   if(exponential) {
     uint64_t cut=width==64?UINT64_C(0x40862e42fefa39f0):UINT64_C(0x42b17218);
@@ -66,7 +66,7 @@ static int pe_selected(uint64_t x,unsigned width,unsigned row) {
   unsigned p=width==64?52:23,bias=width==64?1023:127;
   uint64_t a=x&((UINT64_C(1)<<(width-1))-1);
   const uint64_t centers[]={(uint64_t)(bias-1)<<p,(uint64_t)bias<<p,
-      (uint64_t)(bias-(width==64?60:26))<<p,(uint64_t)(bias+60)<<p,
+      (uint64_t)(bias-(width==64?54:26))<<p,(uint64_t)(bias+60)<<p,
       width==64?UINT64_C(0x4044000000000000):UINT64_C(0x41a00000),
       width==64?UINT64_C(0x40862e42fefa39f0):UINT64_C(0x42b17218),
       width==64?UINT64_C(0x4042b708872320e2):UINT64_C(0x418aa123)};
@@ -140,8 +140,9 @@ static int log1p_expm1_probe(const char *directory,int state,int print_hashes) {
         maximum_input[index]=x;maximum_target[index]=target[exponential];maximum_got[index]=got;
         maximum_low[index]=low[exponential];maximum_high[index]=high[exponential];
       }
+      /* Double results are correctly rounded; Float ones are within one ULP. */
       if(inaccurate||
-          (pe_strict(x,width,exponential)&&got!=target[exponential]))goto finish;
+          ((width==64||pe_strict(x,width,exponential))&&got!=target[exponential]))goto finish;
       hashes[index]=pe_hash(hashes[index],width==64?got:pe_bits(pe_value(got,32)));++counts[index];
       if(state&&(pe_selected(x,width,(unsigned)rows)||pe_strict(x,width,exponential))) {
         const int modes[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};

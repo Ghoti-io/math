@@ -30,8 +30,9 @@ exponential reduction with cancellation-safe local formulas and explicit
 special-value/state contracts. See [hyperbolic.md](documentation/hyperbolic.md).
 
 `gmath_log1p`, `gmath_expm1` and their Float forms retain near-zero corrections
-without cancellation. They share independently derived compensated series,
-nearest one-result-ULP contracts and explicit raw special/state behavior. See
+without cancellation. The Double functions are correctly rounded; the Float ones
+share independently derived compensated series and a nearest one-result-ULP
+contract. All have explicit raw special/state behavior. See
 [log1p-expm1.md](documentation/log1p-expm1.md).
 
 `gmath_asin`, `gmath_acos`, `gmath_asinf` and `gmath_acosf` complete the
@@ -53,8 +54,10 @@ Every other finite nonzero input requires inexact, including other exact cubes.
 General correct rounding and directed numerical accuracy are not promised.
 
 
-`gmath_exp` and `gmath_log` on `double` (`ghoti.io/math/elementary.h`) are correctly rounded:
-the double nearest to the exact value, ties to even, for every argument. `gmath_sin`,
+`gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`, `gmath_log2` and `gmath_log10` on
+`double` (`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest to the exact
+value, ties to even, for every argument (`documentation/design.md` says what that rests on, and
+which step is not proven for `expm1` and `log10`). `gmath_sin`,
 `gmath_cos`, `gmath_tan`, `gmath_atan2`, `gmath_pow` and `gmath_hypot` are within 1 ulp of the
 true value (measured at most 0.57 ulp, apart from results in the subnormal range of `pow` and
 `hypot`, which are rounded twice and are within 0.75). All give the same bits on every target, using
@@ -114,12 +117,12 @@ NaN. These functions preserve `errno` and the rounding mode. Additional Float AP
 `documentation/libm-progress.md`.
 
 `gmath_log2`, `gmath_log10` and `gmath_log2f` add binary/decimal logarithms,
-with a one-ulp contract in their result format under round-to-nearest. Binary
-powers have exact `log2`/`log2f` results without inexact. The binary64 paths
-retain the existing high-precision logarithm and split reciprocal products;
-the float path uses an exact table product and a short series in double.
-Zeros raise divide-by-zero and return -infinity; negative values raise invalid;
-NaNs use the canonical policy. Other positive finite values may raise inexact.
+under round-to-nearest: the two on `double` correctly rounded, `gmath_log2f` within
+one ulp. Binary powers have exact `log2`/`log2f` results, and powers of ten exact
+`log10` results, without inexact. The float path uses an exact table product and a
+short series in double. Zeros raise divide-by-zero and return -infinity; negative
+values raise invalid; NaNs use the canonical policy. Other positive finite values
+raise inexact.
 
 `gmath_exp2` computes 2^x with exact reduction by multiples of 1/128 and the
 existing exponential table. All integer exponents from -1074 through 1023
