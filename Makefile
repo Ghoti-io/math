@@ -1375,6 +1375,7 @@ check-number-corpus: $(NUMBER_TESTS) ## Reproduce the digit, sum and binary16 co
 	@python3 tools/oracle/gen_corpus_numbers.py $(BUILD_DIR)/number-committed
 	@for name in decimal_digits radix_digits sum binary16; do \
 	 cmp tests/corpus/$$name.corpus $(BUILD_DIR)/number-committed/$$name.corpus || exit 1; done
+	@python3 tools/oracle/gen_corpus_hypot_n.py | cmp - tests/corpus/hypot-n.corpus
 	@seed=$${GMATH_ORACLE_SEED:-$$(date +%s)}; \
 	 printf 'check-number-corpus: fresh seed %s\n' "$$seed"; \
 	 python3 tools/oracle/gen_corpus_numbers.py $(BUILD_DIR)/number-fresh $$seed || exit 1; \
@@ -1400,7 +1401,7 @@ else
 	@printf 'check-number-locale: skipped (Linux only)\n'
 endif
 
-check-planted-numbers: $(OBJ_DIR)/tests/test_digits.o $(OBJ_DIR)/tests/test_sum.o $(OBJ_DIR)/tests/test_binary16.o $(LIBOBJECTS) ## Fail unless each planted defect in the digit, sum and binary16 code fails its test and the controls pass
+check-planted-numbers: $(OBJ_DIR)/tests/test_hypot_n.o $(OBJ_DIR)/tests/test_digits.o $(OBJ_DIR)/tests/test_sum.o $(OBJ_DIR)/tests/test_binary16.o $(LIBOBJECTS) ## Fail unless each planted defect in the digit, sum and binary16 code fails its test and the controls pass
 	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(DEP_LIBS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ_DIR='$(OBJ_DIR)/tests' PLANT_OBJ_DIR='$(OBJ_DIR)' PLANT_OBJS='$(LIBOBJECTS)' \

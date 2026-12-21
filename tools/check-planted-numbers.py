@@ -8,7 +8,7 @@
 # Ghoti.io Math is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Lesser General Public License version 3 as
 # published by the Free Software Foundation.
-"""Show that testDigits, testSum and testBinary16 fail on planted defects.
+"""Show that testDigits, testSum, testHypot_n and testBinary16 fail on planted defects.
 
 For each defect below, a copy of one source file gets one literal replacement
 (which must match exactly once), is compiled with the library's flags, and is
@@ -35,7 +35,8 @@ import sys
 from pathlib import Path
 
 D, R, S, B = "src/decimal/digits.c", "src/decimal/radix_shortest.c", "src/elementary/sum.c", "src/elementary/binary16.c"
-TESTS = {D: "digits", R: "digits", S: "sum", B: "binary16"}
+H = "src/elementary/hypot_n.c"
+TESTS = {D: "digits", R: "digits", S: "sum", B: "binary16", H: "hypot_n"}
 
 PLANTS = [
     ("digits: away from zero is ignored", D, "return tie == GMATH_DECIMAL_TIE_AWAY || odd;", "return odd && tie < 2;"),
@@ -65,6 +66,12 @@ PLANTS = [
     ("sum: a rounding carry lost", S, "          field++;\n", "\n"),
     ("sum: the sign lost", S, "sign = 0x8000000000000000ull;\n", "sign = 0;\n"),
     ("sum: the pending count not reset", S, "    sum->pending = 0;\n", "\n"),
+    ("hypot: ties go up", H, "(sticky || inexact || (k & 1u) != 0)", "(sticky || inexact || k != 0)"),
+    ("hypot: the dropped bits ignored", H, "(sticky || inexact || (k & 1u) != 0)", "(inexact || (k & 1u) != 0)"),
+    ("hypot: the root's remainder ignored", H, "(sticky || inexact || (k & 1u) != 0)", "(sticky || (k & 1u) != 0)"),
+    ("hypot: a small root truncated", H, "result = q + (above_half ? 1u : 0u);", "result = q;"),
+    ("hypot: a carry lost", H, "while (v != 0 && at < GMATH_HYPOT_WORDS) {", "for (int once = 0; once < 2 && at < GMATH_HYPOT_WORDS; once++) {"),
+    ("hypot: a NaN beats an infinity", H, "(hypot->seen & SEEN_INFINITY) != 0", "hypot->seen == SEEN_INFINITY"),
     ("binary16: ties go up", B, "(rest == half && (kept & 1u) != 0)", "rest == half"),
     ("binary16: truncated", B, "    kept++;\n", "    kept += 0;\n"),
     ("binary16: rounded through float", B, "  memcpy(&bits, &x, sizeof bits);\n  unsigned sign", "  x = (double) (float) x;\n  memcpy(&bits, &x, sizeof bits);\n  unsigned sign"),

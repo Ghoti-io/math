@@ -816,6 +816,17 @@ be one function from a `GMATH_NumberValue` and an options structure to another
 * *Shape.* The accumulator is public so that a caller can place it without an allocation; it
   holds no pointer. Its members are the library's. All zero bytes is the empty sum.
 
+## Exact hypotenuse of many values
+
+`gmath_hypot_add` squares a value's 53-bit significand exactly and adds it to a
+4,288-bit fixed-point number whose unit is 2^-2148, the square of the smallest
+subnormal. So the square root of the number held, in units of 2^-1074, is the
+result: below 2^53 the integer square root rounded to the nearest integer is
+the `double`'s bit pattern, and above it the leading 107 or 108 bits give a
+54-bit root whose last bit, with a sticky bit from the remainder and everything
+dropped, rounds it once. Nothing is approximated, so there is no accuracy bound
+to prove. The order of the values does not matter.
+
 ## Number conversion gates
 
 These cover the four sections above.
