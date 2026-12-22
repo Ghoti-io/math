@@ -151,7 +151,8 @@ static int inverse_hyperbolic_probe(const char *directory,int state,int print_ha
       }
       if(inaccurate)goto finish;
       error_stage="special";
-      if(ip_strict(x,width,kind)&&got!=target[kind])goto finish;
+      /* binary64 is correctly rounded: bit for bit in the default mode. */
+      if((width==64||ip_strict(x,width,kind))&&got!=target[kind])goto finish;
       error_stage="sanity";if(ip_sanity(got,x,width,kind))goto finish;
       hashes[index]=ip_hash(hashes[index],width==64?got:ip_bits(ip_value(got,32)));++counts[index];
       if(state&&(ip_selected(x,width,(unsigned)rows)||ip_strict(x,width,kind))) {

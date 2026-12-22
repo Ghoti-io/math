@@ -21,13 +21,14 @@ representable population, including variable DD spacing. See
 [long-double-scaling.md](documentation/long-double-scaling.md) for flags,
 integer proofs, ABI checks and evidence.
 
-`gmath_asinh`, `gmath_acosh`, `gmath_atanh` and their Float forms share
-compensated logarithms and square-root corrections, with raw domain/pole and
-caller-state contracts. See [inverse-hyperbolic.md](documentation/inverse-hyperbolic.md).
+`gmath_asinh`, `gmath_acosh`, `gmath_atanh` and their Float forms have raw
+domain/pole and caller-state contracts; the Double functions are correctly
+rounded, the Float ones share compensated logarithms and square-root corrections. See [inverse-hyperbolic.md](documentation/inverse-hyperbolic.md).
 
-`gmath_sinh`, `gmath_cosh`, `gmath_tanh` and their Float forms share compensated
-exponential reduction with cancellation-safe local formulas and explicit
-special-value/state contracts. See [hyperbolic.md](documentation/hyperbolic.md).
+`gmath_sinh`, `gmath_cosh`, `gmath_tanh` and their Float forms have explicit
+special-value/state contracts; the Double functions are correctly rounded, the
+Float ones share compensated exponential reduction with cancellation-safe local
+formulas. See [hyperbolic.md](documentation/hyperbolic.md).
 
 `gmath_log1p`, `gmath_expm1` and their Float forms retain near-zero corrections
 without cancellation. The Double functions are correctly rounded; the Float ones
@@ -55,10 +56,12 @@ General correct rounding and directed numerical accuracy are not promised.
 
 
 `gmath_sin`, `gmath_cos`, `gmath_tan`, `gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`,
-`gmath_log2`, `gmath_log10`, `gmath_pow`, `gmath_asin`, `gmath_acos`, `gmath_atan` and `gmath_atan2` on `double` (`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest
+`gmath_log2`, `gmath_log10`, `gmath_pow`, `gmath_asin`, `gmath_acos`, `gmath_atan`, `gmath_atan2`,
+`gmath_sinh`, `gmath_cosh`, `gmath_tanh`, `gmath_asinh`, `gmath_acosh` and `gmath_atanh` on `double`
+(`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest
 to the exact value, ties to even (`documentation/design.md` says what that rests on, and
 which step is not proven for `expm1`, `log10`, `pow` and `atan2`, and for `sin`, `cos`, `tan`,
-`acos` and `atan` in part of their range). `gmath_hypot` is within 1 ulp of the
+`acos`, `atan`, `cosh`, `tanh`, `acosh` and `atanh` in part of their range). `gmath_hypot` is within 1 ulp of the
 true value (measured at most 0.56 ulp, apart from results in the subnormal range,
 which are rounded twice and are within 0.75). All give the same bits on every target, using
 IEEE operations in a fixed order and integer arithmetic, with the special values and exceptions

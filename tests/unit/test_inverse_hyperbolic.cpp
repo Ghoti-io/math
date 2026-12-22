@@ -71,8 +71,8 @@ TEST(InverseHyperbolic, SymmetryMonotonicityAndBounds) {
           if(x>=2.0) {
             double lower=gmath_log(x),upper=lower+0x1.62e42fefa39efp-1;
             double y=ip_value(positive,width);
-            // log(x) < acosh(x) < log(2x), allowing existing log's
-            // one-ULP error and final arithmetic; no doubling huge x.
+            // log(x) < acosh(x) < log(2x), allowing log's rounding and
+            // the final arithmetic; no doubling huge x.
             EXPECT_GE(y,lower*(1.0-0x1p-48));
             EXPECT_LE(y,upper*(1.0+0x1p-22));
             if(x>=0x1p60) {

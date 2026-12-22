@@ -1,15 +1,19 @@
 # Inverse hyperbolic functions
 
 `gmath_asinh`, `gmath_acosh`, `gmath_atanh` and their `f` forms are one
-Float/Double family. A private module shares compensated logarithms and a
-square-root residual correction. Earlier runtime modules, helpers, tables and
-literal answers remain unchanged. Consumers remain unchanged.
+Float/Double family. The Double functions are correctly rounded and live in
+`src/elementary/exp_log.c`, beside the logarithm they are built on; design.md
+("sinh, cosh, tanh, asinh, acosh and atanh: correctly rounded") gives their
+paths, error bounds and what is proven. The Float functions are in
+`src/elementary/inverse_hyperbolic.c`, a private module of compensated
+logarithms and a square-root residual correction, described below.
 
 ## Contract
 
-The numerical target is one result ULP under nearest rounding. General correct
-rounding, directed numerical accuracy, long double and complete libm errno
-semantics are outside this contract. Preserve errno, rounding mode, incoming
+Under nearest rounding a Double result is the double nearest to the exact value,
+ties to even (design.md says where one step of that is not proven); a Float
+result is within one ULP. Directed numerical accuracy, long double and complete
+libm errno semantics are outside this contract. Preserve errno, rounding mode, incoming
 standard flags and coherent nontrapping controls. Production never writes
 controls.
 
@@ -26,12 +30,12 @@ controls.
 
 Other finite valid nonzero results require inexact, with underflow only for
 subnormal asinh/atanh results. Valid finite inputs never overflow. Magnitudes
-below 2^-60 Double / 2^-26 Float return asinh/atanh input bits in every mode;
+below 2^-27 Double / 2^-26 Float return asinh/atanh input bits in every mode;
 subnormal inputs add underflow/inexact, other nonzero inputs add inexact only.
 These deterministic tiny/special contracts precede widening or unsafe
 arithmetic. Ordinary numerical accuracy assumes nearest rounding.
 
-## Independent derivation
+## Independent derivation (Float)
 
 For a=abs(x), use compensated versions of these identities:
 
@@ -53,11 +57,9 @@ checks bound the omitted series tail below 2^-132 and ln2 tail below 2^-405.
 These are analytic truncation estimates, separate from C rounding errors.
 
 At a>=2^60, asinh/acosh use log(a)+ln2. The omitted absolute correction has
-magnitude below 1/(2*a*a), hence below 2^-121 at that guard. No square, double
-of a huge argument or tiny reciprocal is formed. Below the guard all product
-and split operands are bounded safely below overflow. Float retains Double
-compensated intermediates and narrows once. Measurements support the one-ULP
-target without a global rounding proof.
+magnitude below 1/(2*a*a), hence below 2^-121 at that guard. Float retains
+double-double compensated intermediates and narrows once. Measurements support
+the one-ULP target without a global rounding proof.
 
 ## References and gates
 
@@ -84,16 +86,22 @@ make check-inverse-hyperbolic-oracle
 
 The native family gate checks an independent canonical payload SHA as well as
 the adjacent digest, complete population and exact coefficient identity,
-all six public APIs, nearest numerical cells, selected every-mode and all
+all six public APIs, nearest numerical cells (Double bit for bit), selected every-mode and all
 incoming-flag subsets, errno, controls, exact special values, symmetry,
 monotonicity and bounds. Ordinary nonnearest results require finite/sign/domain
 sanity, without a directed ULP promise. Both FTZ settings and supported DAZ
 combinations run, including integer-only adjacent-word checker calibrations.
 An object check rejects an actual compiled write-and-restore of rounding mode.
-Two compiled low-part controls and uncompensated faults independently verify
-the actual acosh subtraction and atanh denominator reductions. Losing their
-low components may remain within the public one-ULP allowance; these are
-representation checks, separate from numerical defect detection.
+Four compiled low-part controls and uncompensated faults independently verify
+the Float path's acosh subtraction and atanh denominator reductions, its
+square-root residual correction and its logarithm's low-part correction.
+Losing these may remain within the Float result's rounding; these are
+representation checks, separate from numerical defect detection. Each other
+defect is planted in the file it belongs to (`exp_log.c` for Double,
+`inverse_hyperbolic.c` for Float), the other format's object being the control;
+each arm of the Double special cases is planted, and defects of the Double
+paths themselves are planted by `check-planted` against
+`testCorrect_rounding_hyperbolic`.
 Malformed references, ordinary target errors, format-local source faults and
 shared arithmetic defects must fail at intended assertion stages; compilation
 failures and crashes do not count. Filtering/sharding cannot omit required
@@ -124,51 +132,31 @@ checks the selected literals automatically. The base excludes the selected
 additions, avoiding circular population selection.
 `make prepare-corpora` remains the stable standalone/cross preparation target;
 this literal family needs no reconstruction. The standalone hash client retains
-its header-copy interface and adds no fenv/libm dependency. Preserve all 101
-previous function hashes and the legacy aggregate; six supplemental hashes
-bring the total to 107.
+its header-copy interface and adds no fenv/libm dependency. The six functions
+have supplemental hashes of their own, outside the legacy aggregate.
 
 Broader physical/cross-target, Windows/LLP64, exhaustive input/environment and
 application coverage are unrun. No new benchmark or Valgrind campaign is
 claimed; earlier failed partial Valgrind scopes remain failed.
 
-Default closed sampled bounds are recorded below. Each includes the entire
-outward residual interval; these measurements are not global maxima or a
-correct-rounding proof.
+The default population has 16,096 rows: besides the seeded and selected rows
+above, the published hardest arguments of asinh and acosh with their neighbors,
+the closest small arguments of `tools/oracle/check_tiny_breakpoints.py`, two
+arguments next to 1 whose acosh is close enough to a midpoint that the fast
+test must refuse them, the edges of the Double paths and of what is proven
+(1/8, 1.05, 31/4096, 2^26, 2^56, 2^500, 3.948 * 10^13), and arguments next to
+1 for acosh and atanh. The Double results match every row bit for bit. The Float default closed
+sampled bounds include the entire outward residual interval; these measurements
+are not global maxima or a correct-rounding proof.
 
 | Function | Raw input witness | Closed bound in result ULP |
 | --- | --- | --- |
-| asinh | `3fe7414f849f555c` | `0x1.fffc7f5p-2` |
-| acosh | `76b7ee643283d158` | `0x1.ffdb19p-2` |
-| atanh | `3fee72e80af35ede` | `0x1.ffe9466p-2` |
 | asinhf | `000000003f5fb2a6` | `0x1.fff9ba4p-2` |
 | acoshf | `000000003f800024` | `0x1.fffedc7p-2` |
 | atanhf | `000000003ebd2524` | `0x1.ffe8dcbp-2` |
 
-The completed focused checks use GCC 16.2.0 and Clang 19.1.7. All five family
-tests pass on the 15,052-row default population and 57,878-row independent larger
-seed with both compilers and with ASan/UBSan. The GCC gate detects all 40
-numerical/state source faults at their intended assertion stages, both isolated
-compensated low-part faults, the restored-control-write fixture and the
-loader/reference/population/path/integrity controls. All 101 earlier hashes and
-the legacy aggregate remain unchanged; six supplemental sets are pinned.
 Complete failure diagnostics retain the raw input/target/result, error interval,
 assertion stage, incoming flag subset, expected/observed flags, errno, mode and
 controls. Exact hexadecimal bounds avoid decimal-format rounding ambiguity.
-
-The required public oracle target exits zero with MPFR 4.2.2, gmpy2 2.3.2,
-mpmath 1.4.1 and Python 3.14.7: both complete default files match, both MPFR
-precisions certify identical target/flag/closed-cell tuples, and the pinned
-57,496-row base search reproduces the selected midpoint literals. Instrument
-unavailability fails this opt-in target; it is not relabeled as a pass.
-
-One completed-family default GCC16 suite passes from an isolated clean cold
-checkout: 107 gates, 40 main binaries, 274 tests: 273 pass and one expected
-native32-long skip on LP64. All five inverse hyperbolic tests pass. The full
-unmodified command exits zero; tracked bytes/tree remain unchanged before and
-after testing and after verified archive/cleanup. Only verification-summary
-Markdown changes follow that run. Existing optional nested-oracle/x87-32
-branches explicitly skip when their instruments or runtime are unavailable;
-required new-family oracle and larger-reference checks pass separately.
-Diagnostic records are archived and CRC/inventory verified before temporary
-build trees are reclaimed. Skips are not relabeled as instrument passes.
+Instrument unavailability fails the opt-in oracle target; it is not relabeled
+as a pass.

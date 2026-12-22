@@ -21,10 +21,13 @@
 /**
  * @file
  *
- * gmath_exp, gmath_expm1, gmath_log, gmath_log1p, gmath_log2, gmath_log10 and
- * gmath_pow, correctly rounded: the double nearest to the exact value, ties to
- * even, for every argument, with the same bits on every target.  (For expm1,
- * log10 and pow one step of that is not proven; see below.)
+ * gmath_exp, gmath_expm1, gmath_log, gmath_log1p, gmath_log2, gmath_log10,
+ * gmath_pow, and the hyperbolic functions gmath_sinh, gmath_cosh, gmath_tanh,
+ * gmath_asinh, gmath_acosh and gmath_atanh, correctly rounded: the double nearest
+ * to the exact value, ties to even, for every argument, with the same bits on
+ * every target.  (For expm1, log10 and pow, and for parts of the ranges of cosh,
+ * tanh, acosh and atanh, one step of that is not proven; see below and the
+ * section on the hyperbolic functions.)
  *
  * Each has two paths (cr_driver.h).  The fast one is in double arithmetic with
  * a proven error bound; it shares the tables of explog_tables.h with the
@@ -63,7 +66,7 @@
  * known and gives no figure, and no published figure was found.  For pow no
  * search over its 2^122 argument pairs exists.  So it is not proven here that the
  * slow path's precision is enough for these three; gmath_cr_slow_result says what
- * follows.
+ * follows.  The hyperbolic functions say the same in their own section.
  *
  * Error bounds are relative to the value, u = 2^-53, and assume round to
  * nearest, no contraction and no extended precision (both gated in the build).
@@ -75,6 +78,7 @@
 
 #include "cr_constants.h"
 #include "cr_driver.h"
+#include "cr_sqrt.h"
 #include "elem_common.h"
 #include "explog_tables.h"
 #include "logbase_constants.h"
@@ -419,6 +423,21 @@ GMATH_STATIC_ASSERT(GMATH_LOG_ROW_BITS == 7, "the row index is the top seven bit
 #define GMATH_CR_LOG_LOW_MASK 0x3ffffffull
 
 /*
+ * 2 atanh s = 2 (s + s^3/3 + ... + s^101/101) for |s| < 0.172: the terms left out
+ * are below 2^-259 of the value, and the truncations of Horner's steps, each passing
+ * on less than 0.03 of the error before it, below 2^-253.
+ */
+static rmp gmath_cr_atanh2_mp(rmp s) {
+  rmp one = rm_uint(1);
+  rmp s2 = rm_mul(s, s);
+  rmp sum = rm_over(one, 101);
+  for (int i = 49; i >= 0; --i) {
+    sum = rm_add(rm_over(one, (unsigned)(2 * i + 1)), rm_mul(s2, sum));
+  }
+  return rm_scale(rm_mul(s, sum), 1);
+}
+
+/*
  * log y for a positive y != 1, to within 2^-GMATH_CR_MP_ERROR (2^-249 in fact).
  *
  * y = 2^e m with m in [0.707, 1.4143), and log m = 2 atanh s with
@@ -432,12 +451,7 @@ static rmp gmath_cr_log_mp(rmp y) {
   rmp m = rm_scale(y, -e);
   rmp one = rm_uint(1);
   rmp s = rm_div(rm_sub(m, one), rm_add(m, one));
-  rmp s2 = rm_mul(s, s);
-  rmp sum = rm_over(one, 101);
-  for (int i = 49; i >= 0; --i) {
-    sum = rm_add(rm_over(one, (unsigned)(2 * i + 1)), rm_mul(s2, sum));
-  }
-  return rm_add(rm_mul(rm_int(e), gmath_cr_ln2), rm_scale(rm_mul(s, sum), 1));
+  return rm_add(rm_mul(rm_int(e), gmath_cr_ln2), gmath_cr_atanh2_mp(s));
 }
 
 /* x = 2^e m for a positive finite x given by its bits; *m in [0.707, 1.414).
@@ -560,6 +574,16 @@ static rmp gmath_cr_log1p_mp(double x) {
   return gmath_cr_log_mp(rm_add(rm_uint(1), rm_raw(gmath_bits(x), 52, 1023)));
 }
 
+/* log s.hi + s.lo/s.hi: the logarithm of a pair whose low part is at most 2u of its
+ * high part, to within the bound of gmath_cr_log_fast and what the callers add. */
+static inline gmath_pair gmath_cr_log_of_pair(gmath_pair s, double * err) {
+  int e;
+  double m;
+  const double * row = gmath_cr_log_split(gmath_bits(s.hi), &e, &m);
+  gmath_pair v = gmath_cr_log_fast(e, m, row, err);
+  return gmath_fast_two_sum(v.hi, v.lo + s.lo / s.hi);
+}
+
 /*
  * The fast path: log1p x = v.hi + v.lo to within *err, for the same x.
  *
@@ -582,11 +606,7 @@ static inline gmath_pair gmath_cr_log1p_fast(double x, double * err) {
   if (x < 0x1p100) {
     s = gmath_two_sum(1.0, x);
   }
-  int e;
-  double m;
-  const double * row = gmath_cr_log_split(gmath_bits(s.hi), &e, &m);
-  gmath_pair v = gmath_cr_log_fast(e, m, row, err);
-  return gmath_fast_two_sum(v.hi, v.lo + s.lo / s.hi);
+  return gmath_cr_log_of_pair(s, err);
 }
 
 /* The arguments that are not finite, not above -1, or below 2^-54. */
@@ -1031,4 +1051,681 @@ double gmath_pow(double x, double y) {
     return 1.0;
   }
   return gmath_double(gmath_bits(gmath_cr_pow_positive(gmath_double(ax), y)) | rsign);
+}
+
+/* ------------------------------------------------------------------------- */
+/* sinh, cosh and tanh                                                        */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * The six hyperbolic functions and their inverses are decided like the others: a
+ * fast path in pairs of doubles with a proven bound, then the 256-bit slow path.
+ *
+ * Exact results.  sinh 0, cosh 0, tanh 0, asinh 0, acosh 1 and atanh 0 are the only
+ * ones, and they are decided before any rounding test.  For any other algebraic x,
+ * e^x is transcendental (Lindemann), and so are sinh x, cosh x and tanh x, which are
+ * algebraic functions of e^x that are not constant; asinh x, acosh x and atanh x are
+ * logarithms of algebraic numbers other than 1, transcendental too.  So no value is a
+ * double or a midpoint of two, and a precise enough approximation decides it.
+ *
+ * Small arguments.  For 0 < |x| < 2^-27 the result is x (sinh, tanh, asinh, atanh)
+ * or 1 (cosh), by gmath_cr_tiny.  sinh x and atanh x are x + d with
+ * 0 < d/x < x^2/3 (1 + x^2) < 2^-54, and asinh x and tanh x are x - d with the same
+ * bound.  The nearest midpoint is at least 2^-54 |x| away on either side (that close
+ * only below a power of two), so x is the rounding.  cosh x is 1 + x^2/2 (1 + x^2/12 +
+ * ...) < 1 + 2^-54.9, below the midpoint 1 + 2^-53.
+ *
+ * How precise is enough, as a relative accuracy (the slow path has 2^-240).  The
+ * tables of Lefevre and Muller (2001) give, where they apply:
+ *
+ *   sinh   2^-126 for 2^-25 <= |x| <= asinh(2^1024)
+ *   cosh   2^-111 for 1/64 <= |x| <= 32
+ *   asinh  2^-126 for sinh(2^-25) <= |x| < 2^1024
+ *   acosh  2^-117 for cosh(1/64) <= x <= cosh(32), about 1.000122 to 3.948e13
+ *
+ * tools/oracle/check_tiny_breakpoints.py closes 2^-27 <= |x| < 2^-25 for sinh and
+ * asinh, at 2^-108, and 2^-27 <= |x| <= 2^-22 for cosh and 2^-27 <= |x| <= 2^-21 for
+ * tanh and atanh, at 2^-109.  Two more ranges follow from the searches of exp and log:
+ *
+ *   cosh   |x| >= 40: cosh x = (e^|x|/2)(1 + e^-2|x|), and e^-80 < 2^-115.4.  The
+ *          search of exp keeps e^x at least 2^-113 from every midpoint for
+ *          |x| >= 2^-30, and halving moves the midpoints with the value, so cosh x
+ *          is at least 2^-113 - 2^-115.4 > 2^-113.5 from one up to 709.78, where
+ *          e^x is finite.  Beyond, cosh x and sinh x differ by e^-x < 2^-2000 of
+ *          the value, and the table for sinh applies
+ *   acosh  x >= 2^56, x < 2^1023: acosh x = log 2x - d with 0 < d < 1/(4x^2) <=
+ *          2^-114, and log 2x >= 39.5, so d < 2^-119.3 of the value.  2x is a
+ *          double, whose logarithm the search of log keeps 2^-118 from every
+ *          midpoint
+ *
+ * Not proven: cosh for 2^-22 < |x| < 1/64 and 32 < |x| < 40, tanh for
+ * 2^-21 < |x| < 19.1, acosh for 1 < x < 1.000122, 3.948e13 < x < 2^56 and
+ * x >= 2^1023, and atanh for 2^-21 < |x| < 1.  If the slow test does not decide such
+ * an argument, the rounding of the approximation is returned all the same, within
+ * 0.5 + 2^-186 ulp (see gmath_cr_slow_result above).  If the bits of the values
+ * behave as random ones, the chance that any argument at all of these ranges is such
+ * a one is about 2^-129 for each function: some 2^57 arguments, each with a chance of
+ * about 2^-186.
+ */
+
+/* Below this magnitude sinh x, tanh x, asinh x and atanh x round to x, and cosh x
+ * to 1. */
+#define GMATH_CR_HYP_TINY 0x1p-27
+
+/* Below this magnitude sinh, cosh and tanh are their Taylor series; above, sums of
+ * exponentials. */
+#define GMATH_CR_HYP_SERIES 0.5
+
+/* The least double whose sinh and cosh overflow: sinh x and cosh x are above
+ * 2^1024 (1 - 2^-54) from it on, and below that threshold before it. */
+#define GMATH_CR_HYP_OVER 0x1.633ce8fb9f87ep9
+
+/* From this magnitude on, tanh x rounds to +-1: 1 - |tanh x| < 2 e^-2|x| <= 2^-54.1,
+ * below half the spacing under 1. */
+#define GMATH_CR_TANH_ONE 0x1.319999999999ap4
+
+/* The pairs of 1/6, 1/24 and 1/120, within 2^-108 of them. */
+#define GMATH_CR_SIXTH_HI 0x1.5555555555555p-3
+#define GMATH_CR_SIXTH_LO 0x1.5555555555555p-57
+#define GMATH_CR_24TH_HI 0x1.5555555555555p-5
+#define GMATH_CR_24TH_LO 0x1.5555555555555p-59
+#define GMATH_CR_120TH_HI 0x1.1111111111111p-7
+#define GMATH_CR_120TH_LO 0x1.1111111111111p-63
+
+/* (a.hi + a.lo)(bh + bl) for |a.lo| <= 2u |a.hi| and |bl| <= u |bh|, within 12u^2 of
+ * the product: the two-term product is exact, and the three roundings of the low
+ * products and sums and the product a.lo bl left out are below u^2 (1 + 2 + 3 + 4 +
+ * 2) of it. */
+static inline gmath_pair gmath_cr_mul_pair(gmath_pair a, double bh, double bl) {
+  gmath_pair p = gmath_two_prod(a.hi, bh);
+  p.lo += a.hi * bl + a.lo * bh;
+  return p;
+}
+
+/*
+ * a/b as a normalized pair, for |a.lo| <= 2u |a.hi| and |b.lo| <= 2u |b.hi|, within
+ * 32u^2 < 2^-101 of the quotient (12u^2 if a.lo = 0 and |b.lo| <= u |b.hi|).
+ *
+ * a.hi - qh b.hi is exact: the product is an exact pair, and p.hi is within 2u of
+ * a.hi (Sterbenz).  The remainder a - qh b, below 6u |a|, is that less p.lo, plus
+ * a.lo, less qh b.lo: three sums and a product, which round below 14u^2 |a|.  Over
+ * b.hi rather than b it is off by 2u of itself, and the division rounds.
+ */
+static inline gmath_pair gmath_cr_div_pair(gmath_pair a, gmath_pair b) {
+  double qh = a.hi / b.hi;
+  gmath_pair p = gmath_two_prod(qh, b.hi);
+  double ql = ((((a.hi - p.hi) - p.lo) + a.lo) - qh * b.lo) / b.hi;
+  return gmath_fast_two_sum(qh, ql);
+}
+
+/*
+ * The fast path of sinh x for 2^-27 <= |x| < 1/2: v.hi + v.lo to within *err.
+ *
+ *   sinh x = x + x^3/6 + x^5/120 + c7,  c7 = x^7 (1/7! + x^2/9! + ... + x^12/19!)
+ *
+ *   c7    the remainder, below x^21/21! (1.01), is below 2^-67 |c7|.  x^7 from the
+ *         high parts takes six roundings, and the polynomial, whose first term
+ *         dominates (x^2 < 1/4), two and a little: 9u |c7|
+ *   x^3   x sq.hi is an exact pair and x sq.lo rounds: within 3u^2 of x^3, and so
+ *         are the terms x^3/6 and x^5/120 within 15u^2 (gmath_cr_mul_pair); they are
+ *         below |x|/24
+ *   sum   x + x^3/6 and that + x^5/120 are exact (FastTwoSum: each term is below a
+ *         twentieth of the one before); the four sums of the low parts round below
+ *         4u (|c7| + 4u |v|)
+ *
+ * So the error is below 13u |c7| + 2^-100 |v|.  The bound used is 2^-47 |c7| +
+ * 2^-98 |v|: twice that, and the 2^-100 |v| of gmath_cr_test.
+ */
+static inline gmath_pair gmath_cr_sinh_series(double x, double * err) {
+  gmath_pair sq = gmath_two_sqr(x);
+  gmath_pair cube = gmath_two_prod(x, sq.hi);
+  cube.lo += x * sq.lo;
+  gmath_pair t3 = gmath_cr_mul_pair(cube, GMATH_CR_SIXTH_HI, GMATH_CR_SIXTH_LO);
+  gmath_pair t5 = gmath_cr_mul_pair(gmath_cr_mul_pair(cube, sq.hi, sq.lo), GMATH_CR_120TH_HI, GMATH_CR_120TH_LO);
+  double z = sq.hi;
+  double p = 1.0 / 6227020800.0 + z * (1.0 / 1307674368000.0 + z * (1.0 / 355687428096000.0 + z * (1.0 / 121645100408832000.0)));
+  p = 1.0 / 5040.0 + z * (1.0 / 362880.0 + z * (1.0 / 39916800.0 + z * p));
+  double c7 = ((cube.hi * z) * z) * p;
+  gmath_pair s1 = gmath_fast_two_sum(x, t3.hi);
+  gmath_pair s2 = gmath_fast_two_sum(s1.hi, t5.hi);
+  double lo = ((s1.lo + s2.lo) + (t3.lo + t5.lo)) + c7;
+  gmath_pair v = gmath_fast_two_sum(s2.hi, lo);
+  *err = gmath_double(gmath_bits(c7) & GMATH_ABS_MASK) * 0x1p-47 +
+         gmath_double(gmath_bits(v.hi) & GMATH_ABS_MASK) * 0x1p-98;
+  return v;
+}
+
+/*
+ * The fast path of cosh x for |x| < 1/2: v.hi + v.lo to within *err, the same way.
+ *
+ *   cosh x = 1 + x^2/2 + x^4/24 + c6,  c6 = x^6 (1/6! + x^2/8! + ... + x^14/20!)
+ *
+ * The remainder is below 2^-76 |c6|, and the roundings of c6 below 8u |c6|; x^2/2 is
+ * an exact pair and x^4/24 within 15u^2 of itself, below x^2/96; 1 + x^2/2 and the
+ * next sum are exact, and the four sums of low parts round below 4u (|c6| + 4u |v|).
+ * The error is below 12u |c6| + 2^-100 |v|, and the bound the same as for sinh.
+ */
+static inline gmath_pair gmath_cr_cosh_series(double x, double * err) {
+  gmath_pair sq = gmath_two_sqr(x);
+  gmath_pair t4 = gmath_cr_mul_pair(gmath_cr_mul_pair(sq, sq.hi, sq.lo), GMATH_CR_24TH_HI, GMATH_CR_24TH_LO);
+  double z = sq.hi;
+  double p = 1.0 / 87178291200.0 + z * (1.0 / 20922789888000.0 + z * (1.0 / 6402373705728000.0 + z * (1.0 / 2432902008176640000.0)));
+  p = 1.0 / 720.0 + z * (1.0 / 40320.0 + z * (1.0 / 3628800.0 + z * (1.0 / 479001600.0 + z * p)));
+  double c6 = ((z * z) * z) * p;
+  gmath_pair s1 = gmath_fast_two_sum(1.0, 0.5 * sq.hi);
+  gmath_pair s2 = gmath_fast_two_sum(s1.hi, t4.hi);
+  double lo = ((s1.lo + s2.lo) + (0.5 * sq.lo + t4.lo)) + c6;
+  gmath_pair v = gmath_fast_two_sum(s2.hi, lo);
+  *err = c6 * 0x1p-47 + v.hi * 0x1p-98;
+  return v;
+}
+
+/*
+ * The fast path of sinh x (cosh = 0) or cosh x (cosh = 1) for
+ * 1/2 <= x < GMATH_CR_HYP_OVER: 2^k (r.hi + r.lo) to within 2^k *err, k = *scale_k.
+ *
+ * e^x = 2^k v from gmath_cr_exp_fast, within 2^-67 of it, and the result is
+ * 2^(k-1) (v -+ t) with t = 2^-2k / v.  1/v is the pair ih + il: 1 - ih v.hi is
+ * exact (Sterbenz), and the rest rounds below 8u^2 of 1/v.  Below k = 60, t is
+ * scaled exactly; from there on it is left out, below 2^-119 of the value.
+ *
+ *   exp   the error of v is the relative error of 1/v too, with the other sign:
+ *         2^-67 (v + t) in all, below 2^-64.9 of sinh x (v - t >= v tanh(1/2)) and
+ *         2^-67 of cosh x
+ *   sum   v.hi -+ t.hi is exact; the sums of the low parts, below 4.6u of the
+ *         result, round below 8.3u^2 of it, and t's own error adds less: 15u^2 of
+ *         it in all, 2^-101
+ *
+ * The bound used is 2^-66 (v.hi + t.hi) + 2^-96 of the value: more than twice that,
+ * and the 2^-100 of gmath_cr_test.  y 2^(k-1) is exact: the value is no subnormal,
+ * and below the overflow threshold the rounded one is finite.
+ */
+static inline gmath_pair gmath_cr_sinh_cosh_fast(double x, int cosh, double * err, int * scale_k) {
+  int k;
+  gmath_pair v = gmath_cr_exp_fast(x, -0.0, &k);
+  gmath_pair t = {0.0, 0.0};
+  if (k < 60) {
+    double scale = gmath_double((uint64_t)(1023 - 2 * k) << 52);
+    double ih = 1.0 / v.hi;
+    gmath_pair p = gmath_two_prod(ih, v.hi);
+    double il = (((1.0 - p.hi) - p.lo) - ih * v.lo) / v.hi;
+    t.hi = ih * scale;
+    t.lo = il * scale;
+  }
+  double e = (v.hi + t.hi) * GMATH_CR_EXP_ERROR;
+  if (!cosh) {
+    t.hi = -t.hi;
+    t.lo = -t.lo;
+  }
+  gmath_pair r = gmath_two_sum(v.hi, t.hi);
+  r = gmath_fast_two_sum(r.hi, (r.lo + v.lo) + t.lo);
+  *err = e + r.hi * 0x1p-96;
+  *scale_k = k - 1;
+  return r;
+}
+
+/*
+ * sinh x (cosh = 0) and cosh x (cosh = 1) for 2^-27 <= x <= 711, to within
+ * 2^-241.7 of the value at the 256-bit argument, which the functions pass as an exact
+ * double and the tests' identities as a longer number.
+ *
+ *   x < 1/2   the Taylor series to x^53/53! (sinh) or x^52/52! (cosh): the next
+ *             term is below 2^-290 of the value.  Nothing cancels, and each of
+ *             Horner's steps passes on at most 1/2 of the error before it and adds
+ *             three truncations: below 2^-252.4
+ *   x >= 1/2  (e^x -+ e^-x)/2: e^x within 2^-243, e^-x as its reciprocal within
+ *             2^-243 + 2^-255, and the difference makes that at most coth(1/2) <
+ *             2.17 times as much of sinh x, below 2^-241.8
+ */
+static rmp gmath_cr_sinh_cosh_mp(rmp xx, int cosh) {
+  rmp one = rm_uint(1);
+  if (gmath_double(rm_pack(xx, 52, 1023)) < GMATH_CR_HYP_SERIES) {
+    rmp x2 = rm_mul(xx, xx);
+    rmp sum = one;
+    for (unsigned i = 26; i > 0; --i) {
+      sum = rm_add(one, rm_over(rm_mul(x2, sum), cosh ? (2 * i - 1) * (2 * i) : (2 * i) * (2 * i + 1)));
+    }
+    return cosh ? sum : rm_mul(xx, sum);
+  }
+  rmp e = gmath_cr_exp_mp(xx);
+  rmp r = rm_div(one, e);
+  return rm_scale(cosh ? rm_add(e, r) : rm_sub(e, r), -1);
+}
+
+/*
+ * tanh x for 2^-27 <= x < GMATH_CR_TANH_ONE, to within 2^-241.6.
+ *
+ *   x < 1/2   sinh x / cosh x: the series, within 2^-252.4 each, and the quotient
+ *   x >= 1/2  (e^2x - 1)/(e^2x + 1): an error of 2^-243 in e^2x is at most
+ *             e/(e - 1) < 1.59 times as much of the numerator and less of the
+ *             denominator, 2^-241.6 with the truncations
+ */
+static rmp gmath_cr_tanh_mp(rmp x) {
+  if (gmath_double(rm_pack(x, 52, 1023)) < GMATH_CR_HYP_SERIES) {
+    return rm_div(gmath_cr_sinh_cosh_mp(x, 0), gmath_cr_sinh_cosh_mp(x, 1));
+  }
+  rmp one = rm_uint(1);
+  rmp e = gmath_cr_exp_mp(rm_scale(x, 1));
+  return rm_div(rm_sub(e, one), rm_add(e, one));
+}
+
+/* The value of sinh (cosh = 0) or cosh (cosh = 1) at x, 2^-27 <= x < GMATH_CR_HYP_OVER. */
+static inline double gmath_cr_sinh_cosh_finite(double x, int cosh) {
+  double err, y;
+  int k = 0;
+  gmath_pair v = x < GMATH_CR_HYP_SERIES ? (cosh ? gmath_cr_cosh_series(x, &err) : gmath_cr_sinh_series(x, &err))
+                                         : gmath_cr_sinh_cosh_fast(x, cosh, &err, &k);
+  if (gmath_cr_test(v.hi, v.lo, err, &y)) {
+    return k == 0 ? y : gmath_cr_exp_scale(y, k);
+  }
+  return gmath_cr_exp_slow_result(gmath_cr_sinh_cosh_mp(rm_raw(gmath_bits(x), 52, 1023), cosh), GMATH_CR_MP_ERROR);
+}
+
+/* sinh x outside 2^-27 <= |x| < GMATH_CR_HYP_OVER. */
+static double gmath_cr_sinh_edge(double x) {
+  uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
+  if (ab < gmath_bits(GMATH_CR_HYP_TINY)) {
+    return gmath_cr_tiny(x);
+  }
+  if (ab > GMATH_INF_BITS) {
+    return gmath_nan_of(x);
+  }
+  if (ab == GMATH_INF_BITS) {
+    return x;
+  }
+  return gmath_overflow(gmath_bits(x) & GMATH_SIGN_BIT);
+}
+
+double gmath_sinh(double x) {
+  uint64_t xb = gmath_bits(x);
+  uint64_t ab = xb & GMATH_ABS_MASK;
+  if (ab - gmath_bits(GMATH_CR_HYP_TINY) >= gmath_bits(GMATH_CR_HYP_OVER) - gmath_bits(GMATH_CR_HYP_TINY)) {
+    return gmath_cr_sinh_edge(x);
+  }
+  return gmath_double(gmath_bits(gmath_cr_sinh_cosh_finite(gmath_double(ab), 0)) | (xb & GMATH_SIGN_BIT));
+}
+
+/* cosh x outside 2^-27 <= |x| < GMATH_CR_HYP_OVER. */
+static double gmath_cr_cosh_edge(double x) {
+  uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
+  if (ab < gmath_bits(GMATH_CR_HYP_TINY)) {
+    if (ab != 0) {
+      (void)gmath_cr_tiny(1.0); /* inexact */
+    }
+    return 1.0;
+  }
+  if (ab > GMATH_INF_BITS) {
+    return gmath_nan_of(x);
+  }
+  if (ab == GMATH_INF_BITS) {
+    return gmath_double(GMATH_INF_BITS);
+  }
+  return gmath_overflow(0);
+}
+
+double gmath_cosh(double x) {
+  uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
+  if (ab - gmath_bits(GMATH_CR_HYP_TINY) >= gmath_bits(GMATH_CR_HYP_OVER) - gmath_bits(GMATH_CR_HYP_TINY)) {
+    return gmath_cr_cosh_edge(x);
+  }
+  return gmath_cr_sinh_cosh_finite(gmath_double(ab), 1);
+}
+
+/*
+ * The fast path of tanh x for 2^-27 <= x < GMATH_CR_TANH_ONE: v.hi + v.lo to within
+ * *err.
+ *
+ *   x < 1/2   S/C from the two series, with their bounds eS and eC: the quotient's
+ *             relative error is below eS/S + eC/C halved, and C >= 1, plus 2^-101
+ *             of gmath_cr_div_pair
+ *   x >= 1/2  e^2x - 1 = w from gmath_cr_expm1_fast (2x < 38.2: no scaling), within
+ *             e/2 (e its bound, twice the error), and tanh x = w/(w + 2), which
+ *             moves by 2/(w + 2)^2 times a change of w.  w + 2 is an exact sum and
+ *             a rounded low part, within 2u^2 of itself, and the quotient within
+ *             2^-101
+ *
+ * The bound adds 2^-99 |v|: twice 2^-101 and the 2^-100 |v| of gmath_cr_test.
+ */
+static inline gmath_pair gmath_cr_tanh_fast(double x, double * err) {
+  if (x < GMATH_CR_HYP_SERIES) {
+    double es, ec;
+    gmath_pair s = gmath_cr_sinh_series(x, &es);
+    gmath_pair c = gmath_cr_cosh_series(x, &ec);
+    gmath_pair v = gmath_cr_div_pair(s, c);
+    *err = v.hi * (es / s.hi + ec) + v.hi * 0x1p-99;
+    return v;
+  }
+  int k;
+  double ew;
+  gmath_pair w = gmath_cr_expm1_fast(2.0 * x, &k, &ew);
+  gmath_pair d = gmath_two_sum(2.0, w.hi);
+  d.lo += w.lo;
+  gmath_pair v = gmath_cr_div_pair(w, d);
+  *err = 2.0 * ew / (d.hi * d.hi) + v.hi * 0x1p-99;
+  return v;
+}
+
+/* tanh x outside 2^-27 <= |x| < GMATH_CR_TANH_ONE. */
+static double gmath_cr_tanh_edge(double x) {
+  uint64_t xb = gmath_bits(x);
+  uint64_t ab = xb & GMATH_ABS_MASK;
+  if (ab < gmath_bits(GMATH_CR_HYP_TINY)) {
+    return gmath_cr_tiny(x);
+  }
+  if (ab > GMATH_INF_BITS) {
+    return gmath_nan_of(x);
+  }
+  if (ab != GMATH_INF_BITS) {
+    (void)gmath_cr_tiny(1.0); /* inexact */
+  }
+  return gmath_double((xb & GMATH_SIGN_BIT) | 0x3ff0000000000000ull);
+}
+
+double gmath_tanh(double x) {
+  uint64_t xb = gmath_bits(x);
+  uint64_t ab = xb & GMATH_ABS_MASK;
+  if (ab - gmath_bits(GMATH_CR_HYP_TINY) >= gmath_bits(GMATH_CR_TANH_ONE) - gmath_bits(GMATH_CR_HYP_TINY)) {
+    return gmath_cr_tanh_edge(x);
+  }
+  double ax = gmath_double(ab);
+  double err;
+  gmath_pair v = gmath_cr_tanh_fast(ax, &err);
+  double y;
+  if (!gmath_cr_test(v.hi, v.lo, err, &y)) {
+    y = gmath_cr_slow_result(gmath_cr_tanh_mp(rm_raw(ab, 52, 1023)), GMATH_CR_MP_ERROR);
+  }
+  return gmath_double(gmath_bits(y) | (xb & GMATH_SIGN_BIT));
+}
+
+/* ------------------------------------------------------------------------- */
+/* asinh, acosh and atanh                                                     */
+/* ------------------------------------------------------------------------- */
+
+/* Below this, log1p w is gmath_cr_log_sum's with z = w: |w| < 2^-7 with room for the
+ * small terms that w adds to the argument. */
+#define GMATH_CR_ARC_NEAR 0x1.fp-8
+
+/* From this magnitude on, asinh x and acosh x are log 2x +- 1/(4x^2). */
+#define GMATH_CR_ARC_LARGE 0x1p26
+
+/*
+ * log s = v.hi + v.lo to within *err, for s = s.hi + s.lo within 2^-101.5 of a
+ * value S, s.hi >= 1 + GMATH_CR_ARC_NEAR finite and |s.lo| <= 2u s.hi.
+ *
+ * log S = log s.hi + log1p d + log(S/s) with d = s.lo/s.hi: d - d^2/2 is short of
+ * log1p d by less than 2u^2, d rounds below 2u^2, and the sum that takes it in
+ * below (|v| + 2) u^2; |log s.hi| >= 2^-7.05, so these are below 2^-96.3 |v|, and
+ * log(S/s) below 2^-94.4 |v|.  The bound of gmath_cr_log_fast gains 2^-92 |v|: twice
+ * that, and the 2^-100 |v| of gmath_cr_test.
+ */
+static inline gmath_pair gmath_cr_log_far(gmath_pair s, double * err) {
+  gmath_pair v = gmath_cr_log_of_pair(s, err);
+  *err += v.hi * 0x1p-92;
+  return v;
+}
+
+/*
+ * log1p w = v.hi + v.lo to within *err, for w = w.hi + w.lo a normalized pair
+ * within 2^-102 of a value W, 0 < w.hi < GMATH_CR_ARC_NEAR: gmath_cr_log_sum with
+ * z = w, e = 0 and t = 0.  log1p moves by less than W of itself for a change of W,
+ * so the bound gains 2^-99 |v|: twice 2^-102, and the 2^-100 |v| of gmath_cr_test.
+ */
+static inline gmath_pair gmath_cr_log_near(gmath_pair w, double * err) {
+  gmath_pair v = gmath_cr_log_sum(0, gmath_log_rows[GMATH_CR_LOG_ROW_ONE], w, err);
+  *err += v.hi * 0x1p-99;
+  return v;
+}
+
+/*
+ * log 2x + c/(4x^2) for x >= 2^26 (c = 1 for asinh, -1 for acosh), to within *err.
+ *
+ * asinh x and acosh x are log 2x +- (1/(4x^2) - 3/(32x^4) +- ...): the terms left out
+ * are below 2^-107.4, and log 2x > 18.7, so below 2^-111.6 of it.  log 2x is
+ * gmath_cr_log_fast with e + 1.  From 2^500 on, 1/(4x^2) < 2^-1002 is left out too;
+ * x^2 would overflow.  The bound gains 2^-99 |v|, which covers these, the rounding of
+ * the term, and the 2^-100 |v| of gmath_cr_test.
+ */
+static inline gmath_pair gmath_cr_arc_large(double x, double c, double * err) {
+  int e;
+  double m;
+  const double * row = gmath_cr_log_split(gmath_bits(x), &e, &m);
+  gmath_pair v = gmath_cr_log_fast(e + 1, m, row, err);
+  if (x < 0x1p500) {
+    v = gmath_fast_two_sum(v.hi, v.lo + c * (0.25 / (x * x)));
+  }
+  *err += v.hi * 0x1p-99;
+  return v;
+}
+
+/*
+ * The fast path of asinh x for 2^-27 <= x < 2^1024: v.hi + v.lo to within *err.
+ *
+ * Below 2^26, with r = sqrt(1 + x^2): 1 + x^2 is an exact sum and a rounded low part,
+ * within 2u^2 of itself, and r within 12u^2 (gmath_cr_sqrt_pair).
+ *
+ *   x < 2^-7.05  asinh x = log1p w, w = x + x^2/(1 + r): 1 + r within 8u^2, the
+ *                quotient within 40u^2 (gmath_cr_div_pair) and below 2^-8 x, so w,
+ *                with the rounding of its low part, within 1.2u^2 < 2^-105
+ *   otherwise    asinh x = log s, s = x + r < 2^27: within 14u^2 < 2^-102
+ */
+static inline gmath_pair gmath_cr_asinh_fast(double x, double * err) {
+  if (x >= GMATH_CR_ARC_LARGE) {
+    return gmath_cr_arc_large(x, 1.0, err);
+  }
+  gmath_pair sq = gmath_two_sqr(x);
+  gmath_pair q = gmath_two_sum(1.0, sq.hi);
+  q.lo += sq.lo;
+  gmath_pair r = gmath_cr_sqrt_pair(q);
+  if (x < GMATH_CR_ARC_NEAR) {
+    gmath_pair d = gmath_fast_two_sum(r.hi, 1.0);
+    d.lo += r.lo;
+    gmath_pair t = gmath_cr_div_pair(sq, d);
+    gmath_pair w = gmath_fast_two_sum(x, t.hi);
+    w = gmath_fast_two_sum(w.hi, w.lo + t.lo);
+    return gmath_cr_log_near(w, err);
+  }
+  gmath_pair s = gmath_fast_two_sum(r.hi, x);
+  s = gmath_fast_two_sum(s.hi, s.lo + r.lo);
+  return gmath_cr_log_far(s, err);
+}
+
+/*
+ * asinh x for 2^-27 <= x < 2^1024, to within 2^-248.3.
+ *
+ *   x < 1/8   atanh y with y = x/sqrt(1 + x^2) < 1/8: y within 2^-252.8 (two
+ *             truncations, the root and the quotient), which atanh y keeps within
+ *             1.02 times, and the series of gmath_cr_atanh2_mp
+ *   otherwise log(x + sqrt(1 + x^2)), the argument within 2^-252.6 and its
+ *             logarithm at least 0.124: 2^-249.6 of it, and log's own 2^-249
+ */
+static rmp gmath_cr_asinh_mp(rmp xx) {
+  rmp root = gmath_cr_sqrt_mp(rm_add(rm_mul(xx, xx), rm_uint(1)));
+  if (gmath_double(rm_pack(xx, 52, 1023)) < 0.125) {
+    return rm_scale(gmath_cr_atanh2_mp(rm_div(xx, root)), -1);
+  }
+  return gmath_cr_log_mp(rm_add(xx, root));
+}
+
+/* asinh x outside 2^-27 <= |x| < infinity. */
+static double gmath_cr_asinh_edge(double x) {
+  uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
+  if (ab < gmath_bits(GMATH_CR_HYP_TINY)) {
+    return gmath_cr_tiny(x);
+  }
+  if (ab > GMATH_INF_BITS) {
+    return gmath_nan_of(x);
+  }
+  return x; /* +-infinity */
+}
+
+double gmath_asinh(double x) {
+  uint64_t xb = gmath_bits(x);
+  uint64_t ab = xb & GMATH_ABS_MASK;
+  if (ab - gmath_bits(GMATH_CR_HYP_TINY) >= GMATH_INF_BITS - gmath_bits(GMATH_CR_HYP_TINY)) {
+    return gmath_cr_asinh_edge(x);
+  }
+  double ax = gmath_double(ab);
+  double err;
+  gmath_pair v = gmath_cr_asinh_fast(ax, &err);
+  double y;
+  if (!gmath_cr_test(v.hi, v.lo, err, &y)) {
+    y = gmath_cr_slow_result(gmath_cr_asinh_mp(rm_raw(ab, 52, 1023)), GMATH_CR_MP_ERROR);
+  }
+  return gmath_double(gmath_bits(y) | (xb & GMATH_SIGN_BIT));
+}
+
+/*
+ * The fast path of acosh x for 1 < x < 2^1024: v.hi + v.lo to within *err.
+ *
+ * Below 2^26, t = x - 1 is exact, and acosh x = log1p w with w = t + r,
+ * r = sqrt(2t + t^2): 2t + t^2 is an exact sum and a rounded low part, within 2u^2,
+ * r within 12u^2, and w = r + t (r >= t) within 14u^2 < 2^-102 of itself.
+ *
+ *   w < 2^-7.05  log1p w
+ *   otherwise    log s, s = x + r (x >= r), within 14u^2 too
+ */
+static inline gmath_pair gmath_cr_acosh_fast(double x, double * err) {
+  if (x >= GMATH_CR_ARC_LARGE) {
+    return gmath_cr_arc_large(x, -1.0, err);
+  }
+  double t = x - 1.0;
+  gmath_pair sq = gmath_two_sqr(t);
+  gmath_pair a = gmath_two_sum(2.0 * t, sq.hi);
+  a.lo += sq.lo;
+  gmath_pair r = gmath_cr_sqrt_pair(a);
+  gmath_pair w = gmath_fast_two_sum(r.hi, t);
+  w = gmath_fast_two_sum(w.hi, w.lo + r.lo);
+  if (w.hi < GMATH_CR_ARC_NEAR) {
+    return gmath_cr_log_near(w, err);
+  }
+  gmath_pair s = gmath_fast_two_sum(x, r.hi);
+  s = gmath_fast_two_sum(s.hi, s.lo + r.lo);
+  return gmath_cr_log_far(s, err);
+}
+
+/*
+ * acosh x for 1 < x < 2^1024, to within 2^-248.7.  t = x - 1 is exact below 2^200
+ * and truncates beyond, w = t + sqrt(t (t + 2)) is within 2^-252.6.
+ *
+ *   x < 1.05  log1p w = 2 atanh(w/(w + 2)), w < 0.371 and w/(w + 2) < 0.157: the
+ *             quotient within 2^-252.3 (log1p and the quotient each move by less
+ *             than the relative change of w), and the series
+ *   otherwise log(x + sqrt(t (t + 2))), at least 0.314: 2^-250.9 of it, and log's
+ *             own 2^-249
+ */
+static rmp gmath_cr_acosh_mp(rmp xx) {
+  rmp t = rm_sub(xx, rm_uint(1));
+  rmp root = gmath_cr_sqrt_mp(rm_mul(t, rm_add(t, rm_uint(2))));
+  if (gmath_double(rm_pack(xx, 52, 1023)) < 1.05) {
+    rmp w = rm_add(t, root);
+    return gmath_cr_atanh2_mp(rm_div(w, rm_add(w, rm_uint(2))));
+  }
+  return gmath_cr_log_mp(rm_add(xx, root));
+}
+
+/* acosh x for an x that is not in (1, infinity). */
+static double gmath_cr_acosh_edge(double x) {
+  uint64_t xb = gmath_bits(x);
+  if ((xb & GMATH_ABS_MASK) > GMATH_INF_BITS) {
+    return gmath_nan_of(x);
+  }
+  if (xb == 0x3ff0000000000000ull) {
+    return 0.0;
+  }
+  if (xb == GMATH_INF_BITS) {
+    return x;
+  }
+  return gmath_invalid(); /* below 1, -infinity included */
+}
+
+double gmath_acosh(double x) {
+  uint64_t xb = gmath_bits(x);
+  if (xb - 0x3ff0000000000001ull >= GMATH_INF_BITS - 0x3ff0000000000001ull) {
+    return gmath_cr_acosh_edge(x);
+  }
+  double err;
+  gmath_pair v = gmath_cr_acosh_fast(x, &err);
+  double y;
+  if (!gmath_cr_test(v.hi, v.lo, err, &y)) {
+    y = gmath_cr_slow_result(gmath_cr_acosh_mp(rm_raw(xb, 52, 1023)), GMATH_CR_MP_ERROR);
+  }
+  return y;
+}
+
+/*
+ * The fast path of atanh x for 2^-27 <= x < 1: v.hi + v.lo to within *err.
+ *
+ * atanh x = log1p(q)/2 with q = 2x/(1 - x).  1 - x is an exact pair (TwoSum), and
+ * q within 12u^2 (gmath_cr_div_pair).
+ *
+ *   q < 2^-7.05  log1p q
+ *   otherwise    log s, s = 1 + q = (1 + x)/(1 - x), an exact sum and a rounded low
+ *                part: within 14u^2
+ *
+ * Halving is exact, and halves the bound with the value.
+ */
+static inline gmath_pair gmath_cr_atanh_fast(double x, double * err) {
+  gmath_pair d = gmath_two_sum(1.0, -x);
+  gmath_pair n = {2.0 * x, 0.0};
+  gmath_pair q = gmath_cr_div_pair(n, d);
+  gmath_pair v;
+  if (q.hi < GMATH_CR_ARC_NEAR) {
+    v = gmath_cr_log_near(q, err);
+  }
+  else {
+    gmath_pair s = gmath_two_sum(1.0, q.hi);
+    s = gmath_fast_two_sum(s.hi, s.lo + q.lo);
+    v = gmath_cr_log_far(s, err);
+  }
+  v.hi *= 0.5;
+  v.lo *= 0.5;
+  *err *= 0.5;
+  return v;
+}
+
+/*
+ * atanh x for 2^-27 <= x < 1, to within 2^-248.9.
+ *
+ *   x < 1/8   the series of gmath_cr_atanh2_mp, halved
+ *   otherwise log((1 + x)/(1 - x))/2: 1 + x and 1 - x are exact, the quotient
+ *             truncates below 2^-255 and its logarithm is at least 0.251
+ */
+static rmp gmath_cr_atanh_mp(rmp xx) {
+  rmp one = rm_uint(1);
+  if (gmath_double(rm_pack(xx, 52, 1023)) < 0.125) {
+    return rm_scale(gmath_cr_atanh2_mp(xx), -1);
+  }
+  return rm_scale(gmath_cr_log_mp(rm_div(rm_add(one, xx), rm_sub(one, xx))), -1);
+}
+
+/* atanh x outside 2^-27 <= |x| < 1. */
+static double gmath_cr_atanh_edge(double x) {
+  uint64_t xb = gmath_bits(x);
+  uint64_t ab = xb & GMATH_ABS_MASK;
+  if (ab < gmath_bits(GMATH_CR_HYP_TINY)) {
+    return gmath_cr_tiny(x);
+  }
+  if (ab > GMATH_INF_BITS) {
+    return gmath_nan_of(x);
+  }
+  if (ab == 0x3ff0000000000000ull) {
+    return gmath_div_by_zero(xb & GMATH_SIGN_BIT); /* the pole */
+  }
+  return gmath_invalid(); /* |x| > 1, infinities included */
+}
+
+double gmath_atanh(double x) {
+  uint64_t xb = gmath_bits(x);
+  uint64_t ab = xb & GMATH_ABS_MASK;
+  if (ab - gmath_bits(GMATH_CR_HYP_TINY) >= 0x3ff0000000000000ull - gmath_bits(GMATH_CR_HYP_TINY)) {
+    return gmath_cr_atanh_edge(x);
+  }
+  double ax = gmath_double(ab);
+  double err;
+  gmath_pair v = gmath_cr_atanh_fast(ax, &err);
+  double y;
+  if (!gmath_cr_test(v.hi, v.lo, err, &y)) {
+    y = gmath_cr_slow_result(gmath_cr_atanh_mp(rm_raw(ab, 52, 1023)), GMATH_CR_MP_ERROR);
+  }
+  return gmath_double(gmath_bits(y) | (xb & GMATH_SIGN_BIT));
 }

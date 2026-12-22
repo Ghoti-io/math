@@ -1,16 +1,19 @@
 # Hyperbolic sine, cosine and tangent
 
 `gmath_sinh`, `gmath_cosh`, `gmath_tanh`, `gmath_sinhf`, `gmath_coshf` and
-`gmath_tanhf` form one Float/Double family. One new module retains compensated
-high/low components through the exponential and hyperbolic calculations.
-All previous runtime modules, helpers, tables and literal answers remain
-unchanged. Consumers remain unchanged; this adds capability for later use.
+`gmath_tanhf` form one Float/Double family. The Double functions are correctly
+rounded and live in `src/elementary/exp_log.c`, beside the exponential they are
+built on; design.md ("sinh, cosh, tanh, asinh, acosh and atanh: correctly
+rounded") gives their paths, error bounds and what is proven. The Float functions
+are in `src/elementary/hyperbolic.c`, which retains compensated high/low
+components through the exponential and hyperbolic calculations described below.
 
 ## Contract
 
-The numerical target is one result ULP under nearest rounding. General correct
-rounding, directed numerical accuracy, long double and complete libm errno
-semantics are outside this contract. Preserve errno, mode, incoming standard
+Under nearest rounding a Double result is the double nearest to the exact value,
+ties to even (design.md says where one step of that is not proven); a Float
+result is within one ULP. Directed numerical accuracy, long double and complete
+libm errno semantics are outside this contract. Preserve errno, mode, incoming standard
 flags and coherent nontrapping controls. Production never writes controls.
 
 | Input | sinh | cosh | tanh | New flags |
@@ -22,15 +25,15 @@ flags and coherent nontrapping controls. Production never writes controls.
 | Other finite nonzero | Hyperbolic sine | Hyperbolic cosine | Hyperbolic tangent | Inexact; underflow only for subnormal sinh/tanh outputs |
 | Finite sinh/cosh overflow | Signed infinity | Positive infinity | Signed 1 | Overflow/inexact for sinh/cosh, inexact for tanh |
 
-Magnitudes below 2^-60 Double / 2^-26 Float return input bits for sinh/tanh,
+Magnitudes below 2^-27 Double / 2^-26 Float return input bits for sinh/tanh,
 and +1 for cosh, in every mode. Subnormal sinh/tanh inputs require underflow
-and inexact; cosh requires inexact only. Tanh magnitudes >=20 Double / >=10
+and inexact; cosh requires inexact only. Tanh magnitudes >=19.1 Double / >=10
 Float return signed 1 with inexact in every mode. Overflow also returns nearest
 infinity in every mode. These are explicit deterministic special contracts;
 ordinary numerical accuracy assumes nearest rounding. Raw dispatch precedes
 widening or unsafe arithmetic.
 
-## Independently derived calculation
+## Independently derived calculation (Float)
 
 For a=abs(x), use these identities with a compensated t=expm1(a):
 
@@ -54,10 +57,10 @@ the complete emitted table and rational tanh saturation inequalities using
 e>8/3. These analytic estimates are distinct from all C rounding errors;
 focused measurements support the one-ULP target without a global proof.
 
-For large sinh/cosh, scaling uses n-1. Near their overflow boundary n may be
-1025, so scale exponent 1024 in two steps, 2^1023 then 2. Reconstructed huge
-operands never enter Dekker splitting. The reciprocal and tanh divisions stay
-below exp(40), with normal bounded split operands. Float retains the Double
+For large sinh/cosh, scaling uses n-1, an exponent of at most 129 below the
+Float overflow threshold, so one exact scaling. Reconstructed huge operands
+never enter Dekker splitting. The reciprocal and tanh divisions stay below
+exp(40), with normal bounded split operands. Float retains the double-double
 calculation until one final narrowing; rare double-rounding remains possible.
 
 Directed MPFR independently brackets the first overflowing positive inputs:
@@ -99,7 +102,7 @@ make check-hyperbolic
 ```
 
 It checks complete SHA/population identity, exact coefficients, six public APIs,
-nearest numerical cells, selected every-mode/every-incoming-flag state, errno,
+nearest numerical cells (Double bit for bit), selected every-mode/every-incoming-flag state, errno,
 controls, special values, symmetry, monotonicity and bounds across the complete
 sorted corpus, including the large branch and overflow boundary. Ordinary
 nonnearest results must retain finite/sign/range sanity without a directed ULP
@@ -107,8 +110,12 @@ promise. It also requires
 actual malformed/reference/source defects to fail at the intended assertions;
 crashes and compilation/infrastructure failures do not count as detections.
 Numerical, state, reference, loader and sanity failure stages are distinguished.
-Format-local state guards and individual public-result faults complement shared
-arithmetic defects. Inherited GoogleTest filters/sharding are neutralized, and
+Each defect is planted in the file it belongs to (`exp_log.c` for Double,
+`hyperbolic.c` for Float), the other format's object being the control.
+Format-local state guards, each arm of the Double special cases and individual
+public-result faults complement shared arithmetic defects; defects of the
+Double paths themselves are planted by `check-planted` against
+`testCorrect_rounding_hyperbolic`. Inherited GoogleTest filters/sharding are neutralized, and
 the gate requires all five named family tests; only an unsupported alternate
 control fixture may explicitly skip.
 Both SSE flush-to-zero settings and supported denormals-are-zero combinations
@@ -144,8 +151,8 @@ all six APIs calibrate the numerical checker.
 `make prepare-corpora` remains the stable standalone/cross preparation name;
 this literal family requires no reconstruction. The standalone hash client
 retains its existing header-copy interface and adds no fenv/libm dependency.
-All 95 previous function hashes and the legacy aggregate remain unchanged;
-six new supplemental hashes bring the total to101.
+The six functions have supplemental hashes of their own, outside the legacy
+aggregate.
 
 Sampled bounds are measurements, not global maxima. Broader physical/cross-target,
 Windows/LLP64, exhaustive input/environment and application coverage are unrun.
@@ -163,34 +170,17 @@ The base search excludes the selected additions, so selection has no circular
 population dependency. Complete base bytes, metadata, population and digest
 must match the independently recorded source SHA before selection.
 
-The final default population has 11,352 rows; the independent larger seed has
-39,944. All five focused tests pass with GCC16, Clang and ASan/UBSan on both
-populations, including both FTZ settings and supported DAZ combinations. The
-GCC16 gate detects all 36 numerical/state source faults at their intended
-assertion stage, plus the compiled restored-control fixture. All 95 previous
-hashes and the legacy aggregate remain unchanged.
-
-Default closed sampled bounds in exact hexadecimal form are:
+The default population has 11,550 rows: besides the seeded and selected rows
+above, the published hardest arguments of sinh and cosh with their neighbors,
+the closest small arguments of `tools/oracle/check_tiny_breakpoints.py`, the
+edges of the Double paths (1/2, 19.1, 32, 40, 60 ln 2), large arguments and the
+overflow edge. The Double results match every row bit for bit; the Float
+default closed sampled bounds in exact hexadecimal form are:
 
 | Function | Bound |
 | --- | --- |
-| sinh | `0x1.ffed9c8p-2` |
-| cosh | `0x1.00000008p-1` |
-| tanh | `0x1p-1` |
 | sinhf | `0x1.fef216dp-2` |
 | coshf | `0x1.ffffff3p-2` |
 | tanhf | `0x1.ffffe23p-2` |
 
-These witnesses are sampled bounds. A cosh input at 2^-26 returns the lower
-neighbor of its nearest target while staying within the one-ULP contract;
-correct rounding is not claimed.
-
-One completed-family default GCC16 suite passes from a clean cold checkout:
-106 gates, 39 main binaries, 269 tests: 268 pass and one expected native32-long
-skip on LP64. All five hyperbolic tests pass. The full unmodified command exits
-zero; tracked bytes/tree stay unchanged before/after the test and after verified
-archive/cleanup. Only verification-summary Markdown changes follow that run.
-Existing optional nested-oracle/x87-32 branches explicitly skip when their
-instruments or runtime are unavailable. New-family required named MPFR/mpmath
-regeneration and larger-reference checks pass separately; skips are not relabeled
-as instrument passes.
+These witnesses are sampled bounds.

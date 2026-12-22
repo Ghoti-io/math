@@ -496,10 +496,19 @@ GMATH_API float gmath_expm1f(float x);
 /** @} */
 
 /**
- * @brief Inverse hyperbolic sine/cosine/tangent, one result ulp nearest target.
+ * @brief Inverse hyperbolic sine, cosine and tangent: Double correctly rounded,
+ * Float within one ulp.
  *
- * Compensated logarithm/square-root reductions. General correct or directed
- * rounding, long double and complete libm errno semantics are outside contract.
+ * Under nearest rounding a Double result is the double nearest to the exact value,
+ * ties to even, with the same bits on every target, subnormal results included.
+ * That is proven for gmath_asinh; for gmath_acosh it is proven from 1.000122 to
+ * 3.9e13 and from 2^56 to 2^1023, and for gmath_atanh below 2^-21.  Elsewhere an
+ * argument whose value lies within 2^-240 of itself from the middle between two
+ * doubles would give one of those two, with an error of at most 0.5 + 2^-186
+ * ulp; none is known (documentation/design.md).  Float results are within one
+ * ulp.  Directed rounding, long double and complete libm errno semantics are
+ * outside the contract.
+ *
  * Preserve errno, mode, incoming standard flags and coherent nontrapping
  * controls; production never writes controls. All NaNs canonicalize positive
  * quiet, adding invalid only for signaling inputs. Asinh/atanh preserve signed
@@ -508,8 +517,8 @@ GMATH_API float gmath_expm1f(float x);
  * only. Atanh signed1 is signed infinity/divide-by-zero only; abs(x)>1 including
  * infinities is invalid only. Other finite valid nonzero calls add inexact,
  * with underflow only for subnormal asinh/atanh outputs; no valid finite overflow.
- * Asinh/atanh magnitudes below2^-60 Double/2^-26 Float return input bits in every
- * mode. Ordinary numerical accuracy assumes nearest rounding.
+ * Asinh/atanh magnitudes below 2^-27 (Double) and 2^-26 (Float) return input
+ * bits in every mode. Ordinary numerical accuracy assumes nearest rounding.
  * @param x Asinh real input, acosh x>=1, or atanh x in [-1,1].
  * @return Inverse hyperbolic value, or the specified domain/pole result.
  * @{
@@ -529,20 +538,28 @@ GMATH_API float gmath_atanhf(float x);
 /** @} */
 
 /**
- * @brief Hyperbolic sine/cosine/tangent, one result ulp in nearest mode.
+ * @brief Hyperbolic sine, cosine and tangent: Double correctly rounded, Float
+ * within one ulp.
  *
- * Independently derived compensated exponential reduction. General correct or
- * directed rounding, long double and complete libm errno semantics are outside
- * this contract. Preserve errno, mode, incoming standard flags and coherent
+ * Under nearest rounding a Double result is the double nearest to the exact value,
+ * ties to even, with the same bits on every target, subnormal results and the
+ * overflow threshold included.  That is proven for gmath_sinh; for gmath_cosh it is
+ * proven below 2^-22, from 1/64 to 32 and from 40 on, and for gmath_tanh below
+ * 2^-21 and from 19.1 on.  Elsewhere an argument whose value lies within 2^-240 of
+ * itself from the middle between two doubles would give one of those two, with an
+ * error of at most 0.5 + 2^-186 ulp; none is known (documentation/design.md).
+ * Float results are within one ulp.  Directed rounding, long double and complete
+ * libm errno semantics are outside this contract. Preserve errno, mode, incoming standard flags and coherent
  * nontrapping controls; no production control writes. NaNs canonicalize positive
  * quiet, adding invalid only for signaling inputs. Signed zero sinh/tanh remains
  * exact, cosh zero is exact1. Infinite sinh is signed infinity, cosh positive
  * infinity, tanh signed1, with no new flags. Other finite nonzero calls add
  * inexact; underflow only for subnormal sinh/tanh outputs. Finite sinh/cosh
  * overflow adds overflow/inexact, returning signed infinity/positive infinity.
- * Magnitudes below2^-60 (Double)/2^-26 (Float) return input bits for sinh/tanh
- * and1 for cosh in every mode. Tanh magnitudes >=20/10 return signed1 in every
- * mode. General ordinary numerical accuracy assumes nearest rounding.
+ * Magnitudes below 2^-27 (Double)/2^-26 (Float) return input bits for sinh/tanh
+ * and 1 for cosh in every mode. Tanh magnitudes >= 19.1 (Double)/10 (Float) return
+ * signed 1 in every mode. General ordinary numerical accuracy assumes nearest
+ * rounding.
  * @param x Real input.
  * @return Hyperbolic sine, cosine or tangent.
  * @{

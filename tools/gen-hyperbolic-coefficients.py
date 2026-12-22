@@ -8,8 +8,8 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 def content():
     # e>8/3 from the first five positive terms of its own Taylor series.
-    # Thus 1-tanh(a)<2*exp(-2a) lies below half-spacing at both guards.
-    for a,power in [(20,54),(10,25)]:
+    # Thus 1-tanh(a)<2*exp(-2a) lies below half-spacing at the Float guard.
+    for a,power in [(10,25)]:
         if 2/Fraction(8,3)**(2*a)>=Fraction(2)**-power:
             raise RuntimeError('tanh saturation inequality failed')
     derive=runpy.run_path(str(root/'tools/gen-log1p-expm1-coefficients.py'))

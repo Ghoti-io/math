@@ -543,6 +543,122 @@ each path and in each arm.
 **The binary32 arctangents** read the first Taylor coefficients `G1 .. G4` of the same rows,
 as described under their own headings below.
 
+## sinh, cosh, tanh, asinh, acosh and atanh: correctly rounded
+
+`gmath_sinh`, `gmath_cosh`, `gmath_tanh`, `gmath_asinh`, `gmath_acosh` and `gmath_atanh`
+(`src/elementary/exp_log.c`, beside the exponential and the logarithm they are built on)
+return the double nearest to the exact value, ties to even, subnormal results and the
+overflow threshold included. For `sinh` and `asinh` that is proven for every argument; for
+the others one step is not, in part of the range, as said under **Termination**. The
+binary32 functions (`hyperbolic.c`, `inverse_hyperbolic.c`) are unchanged and within one
+ulp. Written from published algorithms and the oracle's results only; no library's source
+was read.
+
+**Termination.** For an algebraic `x != 0`, `e^x` is transcendental (Lindemann); `sinh`,
+`cosh` and `tanh` are algebraic functions of it that are not constant, and `asinh`, `acosh`
+and `atanh` are logarithms of algebraic numbers other than 1. So `sinh 0`, `cosh 0`,
+`tanh 0`, `asinh 0`, `acosh 1` and `atanh 0` are the only results that are doubles or
+midpoints (`atanh(+-1)` is a pole), and some precision decides every other argument:
+
+| Function | Range | Enough | By |
+| --- | --- | --- | --- |
+| `sinh` | `2^-25 <= \|x\| <= asinh(2^1024)` | `2^-126` | Lefèvre and Muller's exhaustive search (2001) |
+| `cosh` | `1/64 <= \|x\| <= 32` | `2^-111` | the same |
+| `asinh` | `sinh(2^-25) <= \|x\| < 2^1024` | `2^-126` | the same |
+| `acosh` | `cosh(1/64) <= x <= cosh(32)`, about 1.000122 to `3.948 * 10^13` | `2^-117` | the same |
+| `sinh`, `asinh` | from `2^-27` to `2^-25` | `2^-108` | exact rational arithmetic, `tools/oracle/check_tiny_breakpoints.py` |
+| `cosh` | from `2^-27` to `2^-22` | `2^-109` | the same |
+| `tanh`, `atanh` | from `2^-27` to `2^-21` | `2^-109` | the same |
+| `cosh` | `\|x\| >= 40` | `2^-113.5` | the search for `exp`, below |
+| `acosh` | `2^56 <= x < 2^1023` | `2^-118` | the search for `log`, below |
+| all | below `2^-27`; `tanh` from 19.1 | none | the result is `x`, 1 or `+-1` (**Tiny and large arguments**) |
+
+For large `x`, `cosh x = (e^x/2)(1 + e^-2x)`. The search for `exp` keeps `e^x` at least
+`2^-113` of itself from every midpoint for `|x| >= 2^-30`, halving moves the midpoints with
+the value, and from 40 on `e^-2x < 2^-115.4`: so `cosh x` stays `2^-113.5` from them up to
+709.78. Beyond, `cosh x` and `sinh x` differ by `e^-x`, below `2^-2000` of the value, and
+the table for `sinh` applies. Likewise `acosh x = log 2x - d` with `0 < d < 1/(4x^2)`; from
+`2^56` on that is at most `2^-114`, and `log 2x >= 39.5`, so `d` is below `2^-119.3` of the
+value. `2x` is a double as long as `x < 2^1023`, and the search for `log` keeps its logarithm
+`2^-118` from every midpoint. (`asinh x = log 2x + d` with the same `d`, but the table for
+`asinh` already covers every argument.)
+
+What is left, where it is not proven that `2^-240` decides every argument:
+
+- `cosh` for `2^-22 < |x| < 1/64` and `32 < |x| < 40`;
+- `tanh` for `2^-21 < |x| < 19.1`;
+- `acosh` for `1 < x < 1.000122`, `3.948 * 10^13 < x < 2^56` and `x >= 2^1023`;
+- `atanh` for `2^-21 < |x| < 1`.
+
+If the slow test failed there, the rounding of the approximation would be returned, with
+an error of at most `0.5 + 2^-186` ulp, and the caller is not told. If the bits of the values
+behave as random ones, the chance that even one argument of these ranges is such a one is
+about `2^-129` for each function: some `2^57` arguments, each with a chance of about `2^-186`.
+
+**Fast paths.** All in pairs of doubles (Dekker, 1971), with `u = 2^-53` and `v` the value;
+each bound used is at least twice the error derived, and adds the `2^-100 |v|` that
+`gmath_cr_test` asks for.
+
+| Path | Error derived | Bound used |
+| --- | --- | --- |
+| `sinh`, `\|x\| < 1/2`: `x + x^3/6 + x^5/120 + c7`, `c7` a polynomial in `x^2` times `x^7` to `x^19/19!` | `13 u \|c7\| + 2^-100 \|v\|` | `2^-47 \|c7\| + 2^-98 \|v\|` |
+| `cosh`, `\|x\| < 1/2`: `1 + x^2/2 + x^4/24 + c6` | `12 u \|c6\| + 2^-100 \|v\|` | `2^-47 \|c6\| + 2^-98 \|v\|` |
+| `sinh`, `cosh` from 1/2: `(e^x -+ e^-x)/2`, `e^x = 2^k v` from `exp`'s fast path (within `2^-67`), `e^-x` its reciprocal; overflow-free, `e^-x` left out from `k = 60` | `2^-67 (v + t) + 2^-101 r`, below `2^-64.9` of `sinh` and `2^-67` of `cosh` | `2^-66 (v + t) + 2^-96 r` |
+| `tanh`, `\|x\| < 1/2`: the quotient of the two series | `v (eS/S + eC)/2 + 2^-101 v` | `v (eS/S + eC) + 2^-99 v` |
+| `tanh` from 1/2: `w/(w + 2)`, `w = e^2x - 1` from `expm1`'s fast path, within `ew/2` | `ew/(w + 2)^2 + 2^-101 v` | `2 ew/(w + 2)^2 + 2^-99 v` |
+| `asinh`, `acosh`, `atanh` near 0 or 1: `log1p w` from `log1p`'s series for `w < 2^-7.05`, `w` within `2^-102` | `log1p`'s, plus `2^-102 \|v\|` | `log1p`'s, plus `2^-99 \|v\|` |
+| the same elsewhere: `log s`, `s` a pair within `2^-101.5` | `log`'s, plus `2^-94.4 \|v\|` | `log`'s, plus `2^-92 \|v\|` |
+| `asinh`, `acosh` from `2^26`: `log 2x +- 1/(4x^2)` (the term left out from `2^500`) | `log`'s, plus `2^-111.6 \|v\|` | `log`'s, plus `2^-99 \|v\|` |
+
+The arguments: `asinh x = log1p(x + x^2/(1 + sqrt(1 + x^2)))` or `log(x + sqrt(1 + x^2))`;
+`acosh x = log1p(t + sqrt(2t + t^2))` with `t = x - 1` exact, which keeps the relative
+accuracy next to 1; `atanh x = log1p(2x/(1 - x))/2` with `1 - x` exact. The square root of a
+pair is the correctly rounded root corrected by its residual (within `11 u^2`), shared with
+`asin` and `acos` (`cr_sqrt.h`). Against the slow path, over 20,000 arguments spread over the
+exponents for each function, the largest errors are 0.10 (`sinh`, `cosh`, `tanh`), 0.24
+(`asinh`), 0.20 (`acosh`) and 0.23 (`atanh`) of the bound, and 2, 1, 0, 0, 0 and 1 of them were
+left undecided.
+
+**Slow paths**, in 256 bits (`remaining_mp.h`): `sinh` and `cosh` below 1/2 by their series to
+the 53rd power, from 1/2 by `exp`'s slow path and its reciprocal, within `2^-241.7`; `tanh` as
+the quotient of the series or as `(e^2x - 1)/(e^2x + 1)`, within `2^-241.6`; `asinh`, `acosh`
+and `atanh` as `2 atanh s` for `|s| < 0.172` (the series of `log`'s slow path), or as
+`log`'s slow path, with the 256-bit square root of `asin` and `acos`: within `2^-248.3`,
+`2^-248.7` and `2^-248.9`. The bound used is `2^-240`.
+
+**Tiny and large arguments.** Below `2^-27`, `sinh x` and `atanh x` are `x + d` and `tanh x`
+and `asinh x` are `x - d` with `0 < d < x^3/3`, below `2^-54 |x|`, nearer than any midpoint:
+the result is `x`, with inexact, and underflow if `x` is subnormal. `cosh x` is below
+`1 + 2^-54.9`, short of the midpoint `1 + 2^-53`: the result is 1, with inexact. From 19.1
+on, `1 - |tanh x| < 2 e^-2|x| <= 2^-54.1`, and the result is `+-1`. `sinh` and `cosh`
+overflow from `0x1.633ce8fb9f87ep9` (about 710.475860073944) on, the least double whose value
+is above `2^1024 (1 - 2^-54)`; that is about `log 2` above where `e^x` overflows, and `e^x/2`
+is formed without overflow.
+
+**Special values** are those of C99 Annex F, sections F.9.2.1 to F.9.2.6. ECMA-262 17th edition, clause 21.3, gives the same values for `Math.sinh`,
+`Math.cosh`, `Math.tanh`, `Math.asinh`, `Math.acosh` and `Math.atanh`: every zero, infinity
+and NaN argument, NaN for `acosh` below 1 and `atanh` beyond 1, and `+-Infinity` at
+`atanh(+-1)`. The two differ in nothing but the exceptions, which ECMAScript has no way to
+see. A NaN result is `0x7ff8000000000000`.
+
+**Cost.** On a desktop x86-64 host, GCC 14.2, two million arguments per function spread
+over the exponents, the old one-ulp code against this: `sinh` 363 against 14 ns, `cosh` 393
+against 12, `tanh` 390 against 24, `asinh` 636 against 22, `acosh` 633 against 22, `atanh`
+628 against 24 (a machine that was not idle; the old code evaluated long series in pairs).
+
+**Checks.** `testCorrect_rounding_hyperbolic` matches every MPFR corpus value bit for bit,
+through the functions and through the slow paths alone, and requires the fast test to refuse
+the published hardest arguments that are next to a midpoint. The corpora hold those
+arguments, arguments next to midpoints below `2^-21`, arguments next to 1 for `acosh` and
+`atanh`, the overflow edge, large arguments and `tanh`'s saturation. It holds the fast paths
+to half their bounds against the slow ones, and the slow ones to their bound through exact
+identities: `cosh 2a` and `sinh 2a` from `sinh a` and `cosh a`, `sinh` and `cosh` of exact
+sums by the addition theorem, `tanh` of exact sums and as `sinh/cosh`, `asinh` of the
+multiprecision `sinh`, `acosh y` as `asinh sqrt(y^2 - 1)` and `cosh(acosh y) - 1` as `y - 1`,
+`tanh` of `atanh`, and `atanh a + atanh b` as half the logarithm of an exact quotient. `check-planted` shows these
+failing on planted defects in each path and in each arm, and `check-hyperbolic` and
+`check-inverse-hyperbolic` on defects of each special value and exception.
+
 ## hypot
 
 `src/elementary/hypot.c`. With `a >= b` scaled by a power of two when `a` is outside `[2^-300,

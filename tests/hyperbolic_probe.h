@@ -156,7 +156,8 @@ static int hyperbolic_probe(const char *directory,int state,int print_hashes) {
       }
       if(inaccurate)goto finish;
       error_stage="special";
-      if(hp_strict(x,width,kind)&&got!=target[kind])goto finish;
+      /* binary64 is correctly rounded: bit for bit in the default mode. */
+      if((width==64||hp_strict(x,width,kind))&&got!=target[kind])goto finish;
       error_stage="sanity";if(hp_sanity(got,x,width,kind))goto finish;
       hashes[index]=hp_hash(hashes[index],width==64?got:hp_bits(hp_value(got,32)));++counts[index];
       if(state&&(hp_selected(x,width,(unsigned)rows)||hp_strict(x,width,kind))) {

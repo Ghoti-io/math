@@ -11,7 +11,7 @@
 """Show that the atan2/exp/log/pow/hypot checks fail on planted defects (CAP-1).
 
 exp stands for exp and expm1, log for log, log1p, log2 and log10, atan2 for asin, acos,
-atan and atan2.  explog.c, which
+atan and atan2; the hyperbolic functions and their inverses (binary64) are in exp_log.c too.  explog.c, which
 holds gmath_exp2 and the float functions, has checks of its own
 (check-planted-exp2, -expf, -logf and others); here its tables and its polynomial
 are planted.
@@ -28,7 +28,9 @@ Six families:
 
   rounding a defect in a path of the correctly rounded functions, caught by
            testCorrect_rounding or, for the inverse trigonometric functions,
-           testCorrect_rounding_inverse (the planted sources are compiled into it)
+           testCorrect_rounding_inverse, and for sinh, cosh, tanh, asinh, acosh
+           and atanh testCorrect_rounding_hyperbolic (the planted sources are
+           compiled into it)
 
   oracle   a defect that the accuracy check must catch (Elementary.
            CorpusIsWithinOneUlp): a coefficient or table entry wrong by more
@@ -74,7 +76,15 @@ test that runs the function, however many inputs it has, and is accepted:
     Without the upper scale limit of atan2 an overflow in the denominator makes the
     pair a NaN, which the fast test refuses, and the slow path answers: slower only
     So is pow's bound without its term in |y log x|: that term is at most 2^-68.5,
-    and what is proven, 2^-67 + 2^-69.6, is below the constant 2^-66 alone
+    and what is proven, 2^-67 + 2^-69.6, is below the constant 2^-66 alone.
+    So are the terms of the hyperbolic bounds that cover the last roundings
+    (the 2^-92 |v| of gmath_cr_log_far, the 2^-99 |v| of gmath_cr_log_near, the
+    2^-96 r of the exponential form of sinh and cosh, a part of the tanh series
+    quotient's bound): the measured error is a fifth of the bound or less, so
+    without one of them it is still within half.  The bound 32 times too small
+    is planted.  And four terms fewer of the 256-bit series of atanh (2 atanh s,
+    |s| < 0.172) leave it within 2^-240, at the edge of what the identities can
+    tell; ten fewer are planted
   - the "lo" columns of the tables (exp's 2^(j/128) low parts, log's t_lo, the
     arctangent's atan F lo) by one unit in the last place: each is a rounding
     correction of about 2^-54 of the value, so one ulp of it is 2^-107.  A
@@ -109,14 +119,16 @@ from pathlib import Path
 SRC = Path("src/elementary")
 CORPUS = Path("tests/corpus")
 ORACLE_TEST = "Elementary.CorpusIsWithinOneUlp"
-SOURCES = ("elem_common.h", "exp_log.c", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "explog.c", "explog_tables.h", "logbase_constants.h", "atan2.c", "atan2_table.h", "hypot.c", "hypot_table.h", "sqrt_impl.h",
+SOURCES = ("elem_common.h", "exp_log.c", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "explog.c", "explog_tables.h", "logbase_constants.h", "atan2.c", "atan2_table.h", "hypot.c", "hypot_table.h", "sqrt_impl.h", "cr_sqrt.h",
            "trig.c", "trig_tables.h", "trig_kernel_table.h")
 OBJECTS = ("exp_log", "explog", "atan2", "hypot")
 TABLE_TEST = "tests/unit/test_elementary_tables.cpp"
 ROUNDING_TEST = "tests/unit/test_correct_rounding.cpp"
 INVERSE_TEST = "tests/unit/test_correct_rounding_inverse.cpp"
-INCLUDED = {TABLE_TEST: ("atan2.c", "explog.c", "hypot.c"), ROUNDING_TEST: ("exp_log.c",), INVERSE_TEST: ("atan2.c", "trig.c")}
-PLANTED_OBJECT = {ROUNDING_TEST: "exp_log", INVERSE_TEST: "atan2"}  # the file whose public functions the test also calls
+HYPERBOLIC_TEST = "tests/unit/test_correct_rounding_hyperbolic.cpp"
+INCLUDED = {TABLE_TEST: ("atan2.c", "explog.c", "hypot.c"), ROUNDING_TEST: ("exp_log.c",), INVERSE_TEST: ("atan2.c", "trig.c"),
+            HYPERBOLIC_TEST: ("exp_log.c",)}
+PLANTED_OBJECT = {ROUNDING_TEST: "exp_log", INVERSE_TEST: "atan2", HYPERBOLIC_TEST: "exp_log"}  # the file whose public functions the test also calls
 
 failures = []
 lock = threading.Lock()
@@ -269,9 +281,11 @@ def main():
                 return None
         return d
 
-    DEPENDS = {"exp_log": ("exp_log.c", "explog_tables.h", "logbase_constants.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "elem_common.h"),
+    DEPENDS = {"exp_log": ("exp_log.c", "explog_tables.h", "logbase_constants.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "elem_common.h",
+                           "cr_sqrt.h", "sqrt_impl.h", "hypot_table.h"),
                "explog": ("explog.c", "explog_tables.h", "logbase_constants.h", "elem_common.h"),
-               "atan2": ("atan2.c", "atan2_table.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "sqrt_impl.h", "hypot_table.h", "elem_common.h"),
+               "atan2": ("atan2.c", "atan2_table.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "sqrt_impl.h", "hypot_table.h", "elem_common.h",
+                         "cr_sqrt.h"),
                "hypot": ("hypot.c", "hypot_table.h", "sqrt_impl.h", "elem_common.h")}
 
     def variant(name, patches):
@@ -422,7 +436,7 @@ def main():
         if d is None:
             return
         r = subprocess.run([str(d / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())
-        failed = sorted(set(re.findall(r"\[\s*FAILED\s*\]\s+CorrectRounding(?:Inverse)?\.(\w+)", r.stdout)))
+        failed = sorted(set(re.findall(r"\[\s*FAILED\s*\]\s+CorrectRounding(?:Inverse|Hyperbolic)?\.(\w+)", r.stdout)))
         if r.returncode == 0:
             fail("%s: %s passed with the defect planted" % (name, Path(test).stem))
         elif not any(w in failed for w in wanted):
@@ -678,8 +692,9 @@ def main():
     I("acos is pi/2 below 2^-50", "#define GMATH_ARC_COS_TINY 0x1p-60", "#define GMATH_ARC_COS_TINY 0x1p-50", acos_corpus)
     I("atan is pi/2 from 2^51 on", "#define GMATH_ARC_LARGE 0x1p54", "#define GMATH_ARC_LARGE 0x1p51", atan_corpus)
 
-    I("slow square root one step short", "for (int i = 0; i < 3; ++i) {", "for (int i = 0; i < 2; ++i) {", by_root)
-    I("slow square root of an odd exponent", "rmp m = rm_scale(a, -2 * k);", "rmp m = rm_scale(a, -a.e);", by_root)
+    for name, old, new in (("slow square root one step short", "for (int i = 0; i < 3; ++i) {", "for (int i = 0; i < 2; ++i) {"),
+                           ("slow square root of an odd exponent", "rmp m = rm_scale(a, -2 * k);", "rmp m = rm_scale(a, -a.e);")):
+        expect_rounding_test_fails("inverse/" + name, [("cr_sqrt.h", old, new)], by_root, test=INVERSE_TEST)
     I("slow series four terms short", "for (int i = 23; i >= 0; --i) {", "for (int i = 19; i >= 0; --i) {", by_sine, by_sum)
     I("slow angle halved five times and doubled six", "for (int i = 0; i < 6; ++i) {", "for (int i = 0; i < 5; ++i) {", by_sine)
     expect_rounding_test_fails("inverse/slow angle halved only five times", [(A, "for (int i = 0; i < 6; ++i) {", "for (int i = 0; i < 5; ++i) {"),
@@ -697,6 +712,82 @@ def main():
     I("atan2 gap not limited", "  if (gap < -1080) {\n    gap = -1080;\n  }\n", "", below_quotient, atan2_corpus)
     I("atan2 exact quotient raises nothing", "return gmath_cr_tiny(gmath_atan2_scaled(mu, -60) / gmath_atan2_scaled(mv, -60 - gap));", "return gmath_atan2_scaled(mu, -60) / gmath_atan2_scaled(mv, -60 - gap);", raises)
     I("atan2 scaled only from 2^-1060 down", "ub < gmath_bits(0x1p-500)", "ub < gmath_bits(0x1p-1060)", "Atan2IsTheSameAtEveryScale", atan2_corpus)
+    # ----- correct rounding: the hyperbolic functions and their inverses in exp_log.c -----
+    HY = lambda name, old, new, *tests: expect_rounding_test_fails("hyperbolic/" + name, [(X, old, new)], *tests, test=HYPERBOLIC_TEST)
+    hb = {f: (f.capitalize() + "FastPathStaysWithinItsBound", f.capitalize() + "CorpusBitForBit") for f in ("sinh", "cosh", "tanh", "asinh", "acosh", "atanh")}
+    twice, sums, tsum = "SinhAndCoshOfTwiceAnArgument", "SinhAndCoshOfExactSums", "TanhOfExactSumsAndAsSinhOverCosh"
+    asinh_id, acosh_id, atanh_id, tiny = "AsinhOfSinh", "AcoshAsAsinhAndCoshOfAcosh", "AtanhSumsAndTanhOfAtanh", "TinyArgumentsRoundAsTheSeries"
+    refused = "HardCasesAreRefusedByTheFastTest"
+    # every fast path trusted: the corpus sees the hard cases come out wrong
+    HY("sinh and cosh fast path trusted for every argument", "if (gmath_cr_test(v.hi, v.lo, err, &y)) {\n    return k == 0", "if (gmath_cr_test(v.hi, v.lo, err, &y) || err > 0) {\n    return k == 0", hb["sinh"][1], hb["cosh"][1])
+    for f in ("tanh", "asinh", "acosh", "atanh"):
+        HY(f + " fast path trusted for every argument", "if (!gmath_cr_test(v.hi, v.lo, err, &y)) {\n    y = gmath_cr_slow_result(gmath_cr_%s_mp(" % f,
+           "if (!gmath_cr_test(v.hi, v.lo, err, &y) && err < 0) {\n    y = gmath_cr_slow_result(gmath_cr_%s_mp(" % f, hb[f][1])
+    # the fast paths: each term and each bound
+    HY("sinh series term x^5/120 dropped", "gmath_fast_two_sum(s1.hi, t5.hi);\n  double lo = ((s1.lo + s2.lo) + (t3.lo + t5.lo)) + c7;", "gmath_fast_two_sum(s1.hi, 0.0 * t5.hi);\n  double lo = ((s1.lo + s2.lo) + (t3.lo + 0.0 * t5.lo)) + c7;", hb["sinh"][0])
+    HY("sinh series low part of x^3/6 dropped", "(t3.lo + t5.lo)) + c7;", "(0.0 * t3.lo + t5.lo)) + c7;", hb["sinh"][0], hb["tanh"][0])
+    HY("sinh series 1/7! wrong", "p = 1.0 / 5040.0 + z *", "p = 1.0 / 5000.0 + z *", hb["sinh"][0])
+    HY("sinh series bound far too small", "* 0x1p-47 +\n         gmath_double(gmath_bits(v.hi) & GMATH_ABS_MASK) * 0x1p-98;", "* 0x1p-60 +\n         gmath_double(gmath_bits(v.hi) & GMATH_ABS_MASK) * 0x1p-98;", hb["sinh"][0])
+    HY("cosh series low part of x^4/24 dropped", "(0.5 * sq.lo + t4.lo)) + c6;", "(0.5 * sq.lo + 0.0 * t4.lo)) + c6;", hb["cosh"][0])
+    HY("cosh series low part of x^2 dropped", "(0.5 * sq.lo + t4.lo)) + c6;", "(0.0 * sq.lo + t4.lo)) + c6;", hb["cosh"][0])
+    HY("cosh series 1/8! wrong", "1.0 / 720.0 + z * (1.0 / 40320.0 +", "1.0 / 720.0 + z * (1.0 / 40000.0 +", hb["cosh"][0])
+    HY("cosh series bound without its relative part", "*err = c6 * 0x1p-47 + v.hi * 0x1p-98;", "*err = c6 * 0x1p-47;", hb["cosh"][0])
+    HY("1/e^x without its low part", "    t.lo = il * scale;", "    t.lo = 0.0 * il;", hb["sinh"][0], hb["cosh"][0])
+    HY("1/e^x left out from k = 30 on", "  if (k < 60) {", "  if (k < 30) {", hb["sinh"][0], hb["cosh"][0])
+    HY("e^x without its low part in the sum", "(r.lo + v.lo) + t.lo);", "(r.lo + 0.0 * v.lo) + t.lo);", hb["sinh"][0], hb["cosh"][0])
+    HY("sinh and cosh from e^x halved twice", "  *scale_k = k - 1;", "  *scale_k = k - 2;", hb["sinh"][1], hb["cosh"][1])
+    HY("sinh and cosh from exponentials bound 32 times too small", "*err = e + r.hi * 0x1p-96;", "*err = (e + r.hi * 0x1p-96) * 0x1p-5;", hb["sinh"][0], hb["cosh"][0])
+    HY("tanh quotient of the series bound 32 times too small", "*err = v.hi * (es / s.hi + ec) + v.hi * 0x1p-99;", "*err = (v.hi * (es / s.hi + ec) + v.hi * 0x1p-99) * 0x1p-5;", hb["tanh"][0])
+    HY("tanh denominator w + 1", "gmath_pair d = gmath_two_sum(2.0, w.hi);", "gmath_pair d = gmath_two_sum(1.0, w.hi);", hb["tanh"][1])
+    HY("tanh denominator without the low part of w", "  d.lo += w.lo;\n", "", hb["tanh"][0])
+    HY("tanh bound of w not scaled down", "*err = 2.0 * ew / (d.hi * d.hi) + v.hi * 0x1p-99;", "*err = 2.0 * ew / (d.hi * d.hi * 64.0) + v.hi * 0x1p-99;", hb["tanh"][0])
+    HY("quotient pairs without the low part of the divisor", "- qh * b.lo) / b.hi;", ") / b.hi;", hb["tanh"][0], hb["atanh"][0])
+    expect_rounding_test_fails("hyperbolic/square root pairs without the remainder's low part", [("cr_sqrt.h", "(((a.hi - gg.hi) - gg.lo) + a.lo) / (2.0 * r.hi);", "((a.hi - gg.hi) + a.lo) / (2.0 * r.hi);")],
+                               hb["asinh"][0], hb["acosh"][0], test=HYPERBOLIC_TEST)
+    HY("logarithm of a pair without its low part", "gmath_pair v = gmath_cr_log_of_pair(s, err);", "s.lo = 0.0;\n  gmath_pair v = gmath_cr_log_of_pair(s, err);", hb["asinh"][0], hb["acosh"][0], hb["atanh"][0])
+    HY("asinh and acosh for large x without 1/(4x^2)", "v.lo + c * (0.25 / (x * x))", "v.lo + c * (0.0 / (x * x))", hb["asinh"][0], hb["acosh"][0])
+    HY("asinh and acosh for large x are log x", "gmath_cr_log_fast(e + 1, m, row, err);", "gmath_cr_log_fast(e, m, row, err);", hb["asinh"][1], hb["acosh"][1])
+    HY("asinh small argument without the low part of x^2/(1 + r)", "w = gmath_fast_two_sum(w.hi, w.lo + t.lo);", "w = gmath_fast_two_sum(w.hi, w.lo);", hb["asinh"][0])
+    HY("asinh 1 + x^2 without its low part", "  q.lo += sq.lo;\n", "", hb["asinh"][0])
+    HY("acosh 2t + t^2 without its low part", "  a.lo += sq.lo;\n", "", hb["acosh"][0])
+    HY("acosh 1 + w without the low part of the root", "s = gmath_fast_two_sum(s.hi, s.lo + r.lo);\n  return gmath_cr_log_far(s, err);\n}\n\n/*\n * acosh x for", "s = gmath_fast_two_sum(s.hi, s.lo);\n  return gmath_cr_log_far(s, err);\n}\n\n/*\n * acosh x for", hb["acosh"][0])
+    HY("atanh 1 + q without the low part of q", "s = gmath_fast_two_sum(s.hi, s.lo + q.lo);", "s = gmath_fast_two_sum(s.hi, s.lo);", hb["atanh"][0])
+    HY("atanh not halved", "  v.hi *= 0.5;\n  v.lo *= 0.5;\n", "", hb["atanh"][1])
+    # the edges and the special arms
+    HY("sinh and tanh are x below 2^-26", "#define GMATH_CR_HYP_TINY 0x1p-27", "#define GMATH_CR_HYP_TINY 0x1p-25", hb["sinh"][1], hb["tanh"][1])
+    HY("series used up to 1", "#define GMATH_CR_HYP_SERIES 0.5", "#define GMATH_CR_HYP_SERIES 1.0", hb["sinh"][0], hb["cosh"][0], hb["tanh"][0])
+    HY("overflow one double early", "#define GMATH_CR_HYP_OVER 0x1.633ce8fb9f87ep9", "#define GMATH_CR_HYP_OVER 0x1.633ce8fb9f87dp9", hb["sinh"][1], hb["cosh"][1])
+    HY("tanh is 1 from 19 on", "#define GMATH_CR_TANH_ONE 0x1.319999999999ap4", "#define GMATH_CR_TANH_ONE 0x1.3p4", hb["tanh"][1])
+    HY("logarithms near 1 used up to 2^-6", "#define GMATH_CR_ARC_NEAR 0x1.fp-8", "#define GMATH_CR_ARC_NEAR 0x1p-6", hb["asinh"][0], hb["acosh"][0], hb["atanh"][0])
+    HY("asinh and acosh as log 2x from 2^10 on", "#define GMATH_CR_ARC_LARGE 0x1p26", "#define GMATH_CR_ARC_LARGE 0x1p10", hb["asinh"][0], hb["acosh"][0])
+    HY("cosh of a tiny argument is 1 plus an ulp", "    return 1.0;\n  }\n  if (ab > GMATH_INF_BITS) {\n    return gmath_nan_of(x);\n  }\n  if (ab == GMATH_INF_BITS) {\n    return gmath_double(GMATH_INF_BITS);", "    return 1.0 + 0x1p-52;\n  }\n  if (ab > GMATH_INF_BITS) {\n    return gmath_nan_of(x);\n  }\n  if (ab == GMATH_INF_BITS) {\n    return gmath_double(GMATH_INF_BITS);", hb["cosh"][1], tiny)
+    HY("sinh loses its sign", "gmath_cr_sinh_cosh_finite(gmath_double(ab), 0)) | (xb & GMATH_SIGN_BIT));", "gmath_cr_sinh_cosh_finite(gmath_double(ab), 0)));", hb["sinh"][1])
+    HY("acosh of 1 is not 0", "  if (xb == 0x3ff0000000000000ull) {\n    return 0.0;", "  if (xb == 0x3ff0000000000000ull) {\n    return 0x1p-1074;", hb["acosh"][1])
+    HY("atanh's pole a NaN", "return gmath_div_by_zero(xb & GMATH_SIGN_BIT); /* the pole */", "return gmath_invalid(); /* the pole */", hb["atanh"][1])
+    # the slow paths, and an identity for each kind of error
+    HY("slow sinh and cosh series six terms short", "for (unsigned i = 26; i > 0; --i) {", "for (unsigned i = 20; i > 0; --i) {", twice, sums, asinh_id)
+    HY("slow sinh series a little high", "return cosh ? sum : rm_mul(xx, sum);", "return cosh ? sum : rm_add(rm_mul(xx, sum), rm_scale(rm_mul(xx, sum), -200));", asinh_id)
+    HY("slow cosh series a little high", "return cosh ? sum : rm_mul(xx, sum);", "return cosh ? rm_add(sum, rm_scale(sum, -200)) : rm_mul(xx, sum);", twice, sums)
+    HY("slow sinh and cosh from e^x a little high", "return rm_scale(cosh ? rm_add(e, r) : rm_sub(e, r), -1);", "return rm_scale(rm_add(cosh ? rm_add(e, r) : rm_sub(e, r), rm_scale(e, -200)), -1);", twice, sums, asinh_id)
+    HY("slow 1/e^x a little high", "rmp r = rm_div(one, e);", "rmp r = rm_div(rm_add(one, rm_scale(one, -200)), e);", twice, sums)
+    HY("slow tanh from e^2x a little high", "return rm_div(rm_sub(e, one), rm_add(e, one));", "return rm_div(rm_add(rm_sub(e, one), rm_scale(e, -200)), rm_add(e, one));", tsum)
+    HY("slow tanh series a little high", "return rm_div(gmath_cr_sinh_cosh_mp(x, 0), gmath_cr_sinh_cosh_mp(x, 1));", "return rm_div(rm_add(gmath_cr_sinh_cosh_mp(x, 0), rm_scale(gmath_cr_sinh_cosh_mp(x, 0), -200)), gmath_cr_sinh_cosh_mp(x, 1));", tsum, atanh_id)
+    HY("slow asinh small a little high", "return rm_scale(gmath_cr_atanh2_mp(rm_div(xx, root)), -1);", "return rm_scale(rm_add(gmath_cr_atanh2_mp(rm_div(xx, root)), rm_scale(xx, -200)), -1);", asinh_id, acosh_id)
+    HY("slow asinh large a little high", "  return gmath_cr_log_mp(rm_add(xx, root));\n}\n\n/* asinh x outside", "  return rm_add(gmath_cr_log_mp(rm_add(xx, root)), rm_scale(xx, -200));\n}\n\n/* asinh x outside", asinh_id, acosh_id)
+    HY("slow acosh near 1 a little high", "return gmath_cr_atanh2_mp(rm_div(w, rm_add(w, rm_uint(2))));", "return rm_add(gmath_cr_atanh2_mp(rm_div(w, rm_add(w, rm_uint(2)))), rm_scale(w, -200));", acosh_id)
+    HY("slow acosh large a little high", "  return gmath_cr_log_mp(rm_add(xx, root));\n}\n\n/* acosh x for", "  return rm_add(gmath_cr_log_mp(rm_add(xx, root)), rm_scale(rm_uint(1), -200));\n}\n\n/* acosh x for", acosh_id)
+    HY("slow atanh small a little high", "return rm_scale(gmath_cr_atanh2_mp(xx), -1);", "return rm_scale(rm_add(gmath_cr_atanh2_mp(xx), rm_scale(xx, -200)), -1);", atanh_id)
+    HY("slow atanh large a little high", "return rm_scale(gmath_cr_log_mp(rm_div(rm_add(one, xx), rm_sub(one, xx))), -1);", "return rm_scale(rm_add(gmath_cr_log_mp(rm_div(rm_add(one, xx), rm_sub(one, xx))), rm_scale(one, -200)), -1);", atanh_id)
+    expect_rounding_test_fails("hyperbolic/slow square root one step short", [("cr_sqrt.h", "for (int i = 0; i < 3; ++i) {", "for (int i = 0; i < 2; ++i) {")],
+                               asinh_id, acosh_id, test=HYPERBOLIC_TEST)
+    HY("slow series of atanh ten terms short", "  for (int i = 49; i >= 0; --i) {\n    sum = rm_add(rm_over(one, (unsigned)(2 * i + 1)), rm_mul(s2, sum));", "  for (int i = 39; i >= 0; --i) {\n    sum = rm_add(rm_over(one, (unsigned)(2 * i + 1)), rm_mul(s2, sum));", asinh_id, atanh_id)
+    hrc = table_variant("hyperbolic-control", [], HYPERBOLIC_TEST)
+    if hrc is not None:
+        r = subprocess.run([str(hrc / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())
+        if r.returncode != 0:
+            fail("control: testCorrect_rounding_hyperbolic fails on the unplanted copy:\n%s" % r.stdout[-1500:])
+        else:
+            print("  ok   control: the unplanted copy passes testCorrect_rounding_hyperbolic")
     itc = table_variant("inverse-control", [], INVERSE_TEST)
     if itc is not None:
         r = subprocess.run([str(itc / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())

@@ -17,7 +17,7 @@ SOURCE = Path('src/elementary')
 DOUBLE = 'exp_log.c'
 FLOAT = 'explog.c'
 HEADERS = ('elem_common.h', 'explog_tables.h', 'logbase_constants.h', 'cr_constants.h', 'cr_driver.h',
-           'remaining_mp.h')
+           'remaining_mp.h', 'cr_sqrt.h', 'sqrt_impl.h', 'hypot_table.h')
 # Accuracy defects of log2 and log10 that no corpus value shows are planted by
 # check-planted-elem.py (its rounding family).
 DOUBLE_PLANTS = [

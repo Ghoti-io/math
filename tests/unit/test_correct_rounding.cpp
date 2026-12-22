@@ -59,6 +59,12 @@
 #undef gmath_log2
 #undef gmath_log10
 #undef gmath_pow
+#undef gmath_sinh
+#undef gmath_cosh
+#undef gmath_tanh
+#undef gmath_asinh
+#undef gmath_acosh
+#undef gmath_atanh
 #define gmath_exp test_copy_of_gmath_exp
 #define gmath_expm1 test_copy_of_gmath_expm1
 #define gmath_log test_copy_of_gmath_log
@@ -66,6 +72,12 @@
 #define gmath_log2 test_copy_of_gmath_log2
 #define gmath_log10 test_copy_of_gmath_log10
 #define gmath_pow test_copy_of_gmath_pow
+#define gmath_sinh test_copy_of_gmath_sinh
+#define gmath_cosh test_copy_of_gmath_cosh
+#define gmath_tanh test_copy_of_gmath_tanh
+#define gmath_asinh test_copy_of_gmath_asinh
+#define gmath_acosh test_copy_of_gmath_acosh
+#define gmath_atanh test_copy_of_gmath_atanh
 #include "../../src/elementary/exp_log.c"
 #undef gmath_exp
 #undef gmath_expm1
@@ -74,6 +86,12 @@
 #undef gmath_log2
 #undef gmath_log10
 #undef gmath_pow
+#undef gmath_sinh
+#undef gmath_cosh
+#undef gmath_tanh
+#undef gmath_asinh
+#undef gmath_acosh
+#undef gmath_atanh
 #define gmath_exp GHOTIIO_MATH(gmath_exp)
 #define gmath_expm1 GHOTIIO_MATH(gmath_expm1)
 #define gmath_log GHOTIIO_MATH(gmath_log)
@@ -81,6 +99,12 @@
 #define gmath_log2 GHOTIIO_MATH(gmath_log2)
 #define gmath_log10 GHOTIIO_MATH(gmath_log10)
 #define gmath_pow GHOTIIO_MATH(gmath_pow)
+#define gmath_sinh GHOTIIO_MATH(gmath_sinh)
+#define gmath_cosh GHOTIIO_MATH(gmath_cosh)
+#define gmath_tanh GHOTIIO_MATH(gmath_tanh)
+#define gmath_asinh GHOTIIO_MATH(gmath_asinh)
+#define gmath_acosh GHOTIIO_MATH(gmath_acosh)
+#define gmath_atanh GHOTIIO_MATH(gmath_atanh)
 
 #include "correct_rounding.h"
 

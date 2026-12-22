@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-3.0-only
  * Copyright (C) 2026 Corey Pennycuff
- * Independently derived inverse hyperbolic functions with DD reductions.
+ * Independently derived float inverse hyperbolic functions with DD reductions.
+ * The double ones are correctly rounded, in exp_log.c.
  */
 #include <ghoti.io/math/elementary.h>
 #include <ghoti.io/math/basic.h>
@@ -84,32 +85,6 @@ static void ih_inexact(void) {
   volatile double one=1.0,tiny=0x1p-54;
   volatile double ignored=one+tiny;(void)ignored;
 }
-static double ih_double(double x,unsigned kind) {
-  uint64_t word=gmath_bits(x),a=word&GMATH_ABS_MASK,sign=word&GMATH_SIGN_BIT;
-  if(a>GMATH_INF_BITS) {
-    if(!(a&UINT64_C(0x0008000000000000)))(void)gmath_invalid();
-    return gmath_double(GMATH_QNAN_BITS);
-  }
-  if(kind==1) {
-    if(sign||a<UINT64_C(0x3ff0000000000000))return gmath_invalid();
-    if(a==UINT64_C(0x3ff0000000000000))return 0.0;
-    if(a==GMATH_INF_BITS)return x;
-  } else {
-    if(!a)return gmath_double(word);
-    if(kind==2&&a>=UINT64_C(0x3ff0000000000000)) {
-      if(a==UINT64_C(0x3ff0000000000000))return gmath_div_by_zero(sign);
-      return gmath_invalid();
-    }
-    if(a==GMATH_INF_BITS)return x;
-    if(a<UINT64_C(0x3c30000000000000)) {
-      if(a<UINT64_C(0x0010000000000000))(void)gmath_underflow(0);
-      else ih_inexact();
-      return gmath_double(word);
-    }
-  }
-  ih_inexact();gmath_pair result=ih_value(kind==1?x:gmath_double(a),kind);
-  return gmath_double(gmath_bits(result.hi+result.lo)|(kind==1?0:sign));
-}
 static uint32_t ih_fbits(float x) {uint32_t u;memcpy(&u,&x,4);return u;}
 static float ih_float_of(uint32_t u) {float x;memcpy(&x,&u,4);return x;}
 static float ih_float(float x,unsigned kind) {
@@ -142,9 +117,6 @@ static float ih_float(float x,unsigned kind) {
   ih_inexact();gmath_pair result=ih_value((double)ih_float_of(a),kind);
   return ih_float_of(ih_fbits((float)(result.hi+result.lo))|(kind==1?0:sign));
 }
-double gmath_asinh(double x){return ih_double(x,0);}
-double gmath_acosh(double x){return ih_double(x,1);}
-double gmath_atanh(double x){return ih_double(x,2);}
 float gmath_asinhf(float x){return ih_float(x,0);}
 float gmath_acoshf(float x){return ih_float(x,1);}
 float gmath_atanhf(float x){return ih_float(x,2);}

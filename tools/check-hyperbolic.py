@@ -172,77 +172,93 @@ def main():
         except RuntimeError as error:
             if 'omitted required family tests' not in str(error):raise
         else:raise RuntimeError('omitted family tests escaped exact run-name check')
-    source=Path('src/elementary/hyperbolic.c').read_text()
+    # binary64 is in exp_log.c, binary32 in hyperbolic.c: each defect is planted in its
+    # own file, and the other file's object, from the library, is the control.
+    sources={name:Path('src/elementary',name).read_text() for name in ('hyperbolic.c','exp_log.c')}
+    def region(file,start,end):
+        text=sources[file];i=text.index(start);return i,text.index(end,i)
+    def plant(file,before,after,start=None,end=None):
+        text=sources[file];i,j=region(file,start,end) if start else (0,len(text))
+        if text[i:j].count(before)!=1:raise RuntimeError('source defect anchor missing or repeated: '+before)
+        return file,text[:i]+text[i:j].replace(before,after)+text[j:]
+    F='hyperbolic.c';D='exp_log.c'
+    public={fn:'double gmath_%s(double x) {\n  uint64_t '%fn for fn in ('sinh','cosh','tanh')}
     mutations={
-      'double-errno':('static double hy_double(double x,unsigned kind) {','static double hy_double(double x,unsigned kind) { errno=0;'),
-      'float-errno':('static float hy_float(float x,unsigned kind) {','static float hy_float(float x,unsigned kind) { errno=0;'),
-      'double-mode':('static double hy_double(double x,unsigned kind) {','static double hy_double(double x,unsigned kind) { (void)fesetround(FE_UPWARD);'),
-      'float-mode':('static float hy_float(float x,unsigned kind) {','static float hy_float(float x,unsigned kind) { (void)fesetround(FE_UPWARD);'),
-      'double-incoming':('static double hy_double(double x,unsigned kind) {','static double hy_double(double x,unsigned kind) { (void)feclearexcept(FE_ALL_EXCEPT);'),
-      'float-incoming':('static float hy_float(float x,unsigned kind) {','static float hy_float(float x,unsigned kind) { (void)feclearexcept(FE_ALL_EXCEPT);'),
-      'forced-inexact':('volatile double ignored=one+tiny;','volatile double ignored=one+tiny*0.0;'),
-      'tiny-underflow':('(void)gmath_underflow(0)','hy_inexact()'),
-      'sinh-local-reciprocal':('hy_add(t,hy_div(t,denominator))','t'),
-      'cosh-local-square':('hy_mul(t,t)','t'),
-      'tanh-denominator':('hy_add(t,two)','hy_add(t,hy_times(two,0.5))'),
-      'exp-series':('hy_exp_coeff[n]','hy_exp_coeff[n ? n : 1]'),
-      'half-scale':('exponent-half','exponent-half*0'),
-      'early-large-approximation':('if(a>=40.0)','if(a>=0.5)'),
-      'cosh-reciprocal-sign':('kind==0?hy_neg(reciprocal):reciprocal','hy_neg(reciprocal)'),
-      'double-odd-sign':('sign=kind==1?0:word&GMATH_SIGN_BIT','sign=UINT64_C(0)'),
-      'early-overflow-double':('0x408633ce8fb9f87e','0x408633ce8fb9f87d'),
-      'early-overflow-float':('0x42b2d4fd','0x42b2d4fc'),
-      'early-tanh-saturation-double':('0x4034000000000000','0x3ff0000000000000'),
-      'early-tanh-saturation-float':('0x41200000','0x3f800000'),
-      'signaling-invalid-double':('if(!(a&UINT64_C(0x0008000000000000)))(void)gmath_invalid();','if(0)(void)gmath_invalid();'),
-      'signaling-invalid-float':('if(!(a&UINT32_C(0x00400000)))(void)gmath_invalid();','if(0)(void)gmath_invalid();'),
+      'float-errno':(F,'static float hy_float(float x,unsigned kind) {','static float hy_float(float x,unsigned kind) { errno=0;'),
+      'float-mode':(F,'static float hy_float(float x,unsigned kind) {','static float hy_float(float x,unsigned kind) { (void)fesetround(FE_UPWARD);'),
+      'float-incoming':(F,'static float hy_float(float x,unsigned kind) {','static float hy_float(float x,unsigned kind) { (void)feclearexcept(FE_ALL_EXCEPT);'),
+      'forced-inexact':(F,'volatile double ignored=one+tiny;','volatile double ignored=one+tiny*0.0;'),
+      'tiny-underflow':(F,'(void)gmath_underflow(0)','hy_inexact()'),
+      'tiny-inexact':(F,'else hy_inexact();','else (void)0;'),
+      'sinh-local-reciprocal':(F,'hy_add(t,hy_div(t,denominator))','t'),
+      'cosh-local-square':(F,'hy_mul(t,t)','t'),
+      'tanh-denominator':(F,'hy_add(t,two)','hy_add(t,hy_times(two,0.5))'),
+      'exp-series':(F,'hy_exp_coeff[n]','hy_exp_coeff[n ? n : 1]'),
+      'half-scale':(F,'exponent-half','exponent-half*0'),
+      'early-large-approximation':(F,'if(a>=40.0)','if(a>=0.5)'),
+      'cosh-reciprocal-sign':(F,'kind==0?hy_neg(reciprocal):reciprocal','hy_neg(reciprocal)'),
+      'early-overflow-float':(F,'0x42b2d4fd','0x42b2d4fc'),
+      'early-tanh-saturation-float':(F,'0x41200000','0x3f800000'),
+      'signaling-invalid-float':(F,'if(!(a&UINT32_C(0x00400000)))(void)gmath_invalid();','if(0)(void)gmath_invalid();'),
+      'double-odd-sign':(D,'gmath_cr_sinh_cosh_finite(gmath_double(ab), 0)) | (xb & GMATH_SIGN_BIT));','gmath_cr_sinh_cosh_finite(gmath_double(ab), 0)));'),
+      'tanh-odd-sign':(D,'  return gmath_double(gmath_bits(y) | (xb & GMATH_SIGN_BIT));\n}\n\n/* ----','  return y;\n}\n\n/* ----'),
+      'early-overflow-double':(D,'#define GMATH_CR_HYP_OVER 0x1.633ce8fb9f87ep9','#define GMATH_CR_HYP_OVER 0x1.633ce8fb9f87dp9'),
+      'late-overflow-double':(D,'#define GMATH_CR_HYP_OVER 0x1.633ce8fb9f87ep9','#define GMATH_CR_HYP_OVER 0x1.633ce8fb9f87fp9'),
+      'early-tanh-saturation-double':(D,'#define GMATH_CR_TANH_ONE 0x1.319999999999ap4','#define GMATH_CR_TANH_ONE 0x1p0'),
+      'tiny-threshold-double':(D,'#define GMATH_CR_HYP_TINY 0x1p-27','#define GMATH_CR_HYP_TINY 0x1p-20'),
     }
-    state_names={'double-errno','float-errno','double-mode','float-mode','double-incoming','float-incoming',
-                 'forced-inexact','tiny-underflow','early-overflow-double','early-overflow-float',
-                 'signaling-invalid-double','signaling-invalid-float'}
-    variants={name:(source.replace(before,after),'state' if name in state_names else 'accuracy') for name,(before,after) in mutations.items()}
-    for name,(before,after) in mutations.items():
-        if before not in source:raise RuntimeError('source defect anchor missing: '+name)
-    # Format-local guards and individual public-result faults complement shared
-    # primitive faults; the other format's source remains the genuine control.
-    for width,start,end in [(64,source.index('static double hy_double'),source.index('static uint32_t hy_fbits')),
-                            (32,source.index('static float hy_float'),source.index('double gmath_sinh'))]:
-        body=source[start:end]
-        for label,before,after in [('tiny-underflow','(void)gmath_underflow(0)','hy_inexact()'),
-                                   ('tiny-inexact','else hy_inexact();','else (void)0;')]:
-            if before not in body:raise RuntimeError('format-local guard anchor missing')
-            variants['format-%d-%s'%(width,label)]=(source[:start]+body.replace(before,after)+source[end:],'state')
-        typ='double' if width==64 else 'float';suffix='' if width==64 else 'f';dispatch='hy_double' if width==64 else 'hy_float'
-        bits='gmath_bits' if width==64 else 'hy_fbits';one='UINT64_C(0x3ff0000000000000)' if width==64 else 'UINT32_C(0x3f800000)';offset='0x1p-48' if width==64 else '0x1p-18f'
-        for kind,fn in enumerate(['sinh','cosh','tanh']):
-            before='%s gmath_%s%s(%s x){return %s(x,%d);}'%(typ,fn,suffix,typ,dispatch,kind)
-            after='%s gmath_%s%s(%s x){%s value=%s(x,%d);return %s(x)==%s?value+%s:value;}'%(typ,fn,suffix,typ,typ,dispatch,kind,bits,one,offset)
-            if before not in source:raise RuntimeError('public format-specific anchor missing')
-            variants['result-%s%s'%(fn,suffix)]=(source.replace(before,after),'accuracy')
-    for fn,typ,dispatch,kind,bits,one,bad in [
-        ('sinh','double','hy_double',0,'gmath_bits','UINT64_C(0x3ff0000000000000)','gmath_double(gmath_bits(value)^GMATH_SIGN_BIT)'),
-        ('tanh','double','hy_double',2,'gmath_bits','UINT64_C(0x3ff0000000000000)','gmath_double(GMATH_QNAN_BITS)'),
-        ('coshf','float','hy_float',1,'hy_fbits','UINT32_C(0x3f800000)','0.0f'),
-        ('tanhf','float','hy_float',2,'hy_fbits','UINT32_C(0x3f800000)','2.0f')]:
-        before='%s gmath_%s(%s x){return %s(x,%d);}'%(typ,fn,typ,dispatch,kind)
-        after='%s gmath_%s(%s x){%s value=%s(x,%d);return fegetround()!=FE_TONEAREST&&%s(x)==%s?%s:value;}'%(typ,fn,typ,typ,dispatch,kind,bits,one,bad)
-        variants['directed-sanity-'+fn]=(source.replace(before,after),'sanity')
+    for fn in ('sinh','cosh','tanh'):
+        mutations['double-errno-'+fn]=(D,public[fn],public[fn].replace('{\n','{ errno=0;\n'))
+        mutations['double-mode-'+fn]=(D,public[fn],public[fn].replace('{\n','{ (void)fesetround(FE_UPWARD);\n'))
+        mutations['double-incoming-'+fn]=(D,public[fn],public[fn].replace('{\n','{ (void)feclearexcept(FE_ALL_EXCEPT);\n'))
+    variants={}
+    state_names={'float-errno','float-mode','float-incoming','forced-inexact','tiny-underflow','tiny-inexact','early-overflow-double',
+                 'early-overflow-float','signaling-invalid-float'}
+    for name,(file,before,after) in mutations.items():
+        variants[name]=plant(file,before,after)+('special' if name in ('late-overflow-double','tiny-threshold-double') else 'state' if name in state_names or name.startswith('double-') and name!='double-odd-sign' else 'accuracy',)
+    # Each arm of each binary64 edge: a signaling NaN raises invalid, a tiny argument
+    # inexact (and underflow when the result is subnormal), overflow its flag.
+    edges={fn:('static double gmath_cr_%s_edge(double x) {'%fn,'double gmath_%s(double x) {'%fn) for fn in ('sinh','cosh','tanh')}
+    for fn in ('sinh','cosh','tanh'):
+        variants['signaling-invalid-'+fn]=plant(D,'    return gmath_nan_of(x);','    return gmath_double(GMATH_QNAN_BITS);',*edges[fn])+('state',)
+    variants['tiny-flags-sinh']=plant(D,'    return gmath_cr_tiny(x);','    return x;',*edges['sinh'])+('state',)
+    variants['tiny-flags-tanh']=plant(D,'    return gmath_cr_tiny(x);','    return x;',*edges['tanh'])+('state',)
+    variants['tiny-inexact-cosh']=plant(D,'      (void)gmath_cr_tiny(1.0); /* inexact */','      (void)0;',*edges['cosh'])+('state',)
+    variants['saturation-inexact-tanh']=plant(D,'    (void)gmath_cr_tiny(1.0); /* inexact */','    (void)0;',*edges['tanh'])+('state',)
+    variants['overflow-flag-sinh']=plant(D,'  return gmath_overflow(gmath_bits(x) & GMATH_SIGN_BIT);','  return gmath_double((gmath_bits(x) & GMATH_SIGN_BIT) | GMATH_INF_BITS);',*edges['sinh'])+('state',)
+    variants['overflow-flag-cosh']=plant(D,'  return gmath_overflow(0);','  return gmath_double(GMATH_INF_BITS);',*edges['cosh'])+('state',)
+    variants['infinity-cosh']=plant(D,'    return gmath_double(GMATH_INF_BITS);','    return gmath_double(GMATH_QNAN_BITS);',*edges['cosh'])+('accuracy',)
+    # Individual public results: one wrong at 1, and in a directed mode only.
+    for fn in ('sinh','cosh','tanh'):
+        file,text=plant(D,public[fn],'static double gmath_%s_plain(double x) {\n  uint64_t '%fn)
+        variants['result-'+fn]=(file,text+'\ndouble gmath_%s(double x) {\n  double value = gmath_%s_plain(x);\n  return gmath_bits(x) == 0x3ff0000000000000ull ? value + 0x1p-48 : value;\n}\n'%(fn,fn),'accuracy')
+    for fn,bad in (('sinh','gmath_double(gmath_bits(value) ^ GMATH_SIGN_BIT)'),('tanh','gmath_double(GMATH_QNAN_BITS)')):
+        file,text=plant(D,public[fn],'static double gmath_%s_plain(double x) {\n  uint64_t '%fn)
+        variants['directed-sanity-'+fn]=(file,'#include <fenv.h>\n'+text+'\ndouble gmath_%s(double x) {\n  double value = gmath_%s_plain(x);\n  return fegetround() != FE_TONEAREST && gmath_bits(x) == 0x3ff0000000000000ull ? %s : value;\n}\n'%(fn,fn,bad),'sanity')
+    for fn,typ,kind,bits,one,offset in (('sinhf','float',0,'hy_fbits','UINT32_C(0x3f800000)','0x1p-18f'),('coshf','float',1,'hy_fbits','UINT32_C(0x3f800000)','0x1p-18f'),
+                                        ('tanhf','float',2,'hy_fbits','UINT32_C(0x3f800000)','0x1p-18f')):
+        before='float gmath_%s(float x){return hy_float(x,%d);}'%(fn,kind)
+        variants['result-'+fn]=plant(F,before,'float gmath_%s(float x){float value=hy_float(x,%d);return hy_fbits(x)==%s?value+%s:value;}'%(fn,kind,one,offset))+('accuracy',)
+    for fn,kind,bad in (('coshf',1,'0.0f'),('tanhf',2,'2.0f')):
+        before='float gmath_%s(float x){return hy_float(x,%d);}'%(fn,kind)
+        variants['directed-sanity-'+fn]=plant(F,before,'float gmath_%s(float x){float value=hy_float(x,%d);return fegetround()!=FE_TONEAREST&&hy_fbits(x)==UINT32_C(0x3f800000)?%s:value;}'%(fn,kind,bad))+('sanity',)
     cc=shlex.split(os.environ['HYP_CC']);cxx=shlex.split(os.environ['HYP_CXX'])
     cflags=shlex.split(os.environ['HYP_CFLAGS']);link=shlex.split(os.environ['HYP_LINK'])
     objects=shlex.split(os.environ['HYP_TEST_OBJ'])+shlex.split(os.environ.get('HYP_HELPER_OBJ',''))
-    no_control_writes(Path(os.environ['HYP_RUNTIME_OBJ']))
+    for obj in shlex.split(os.environ['HYP_RUNTIME_OBJ']):no_control_writes(Path(obj))
     with tempfile.TemporaryDirectory(prefix='source-',dir=a.work) as temp:
-        directory=Path(temp);path=directory/'hyperbolic.c';obj=directory/'hyperbolic.o';exe=directory/'test'
+        directory=Path(temp);exe=directory/'test'
         # A write followed by restoration evades before/after mode snapshots,
         # so calibrate the object-level prohibition with actual compiled code.
-        restored=source.replace('static double hy_double(double x,unsigned kind) {',
-            'static double hy_double(double x,unsigned kind) { int saved=fegetround(); (void)fesetround(FE_TONEAREST); (void)fesetround(saved);')
+        path=directory/D;obj=directory/'exp_log.o'
+        restored=plant(D,public['sinh'],public['sinh'].replace('{\n','{ int saved=fegetround(); (void)fesetround(FE_TONEAREST); (void)fesetround(saved);\n'))[1]
         path.write_text('#include <fenv.h>\n'+restored)
         if run(cc+cflags+['-Isrc/elementary','-c',str(path),'-o',str(obj)],a.work/'restored-control-compile.log'):raise RuntimeError('control-write fixture failed to compile')
         try:no_control_writes(obj)
         except ValueError:pass
         else:raise RuntimeError('restored control write escaped scoped object gate')
-        for name,(variant,stage) in variants.items():
+        for name,(file,variant,stage) in variants.items():
+            path=directory/file;obj=directory/(Path(file).stem+'.o')
             path.write_text('#include <errno.h>\n#include <fenv.h>\n'+variant)
             if run(cc+cflags+['-Isrc/elementary','-c',str(path),'-o',str(obj)],a.work/(name+'-compile.log')):raise RuntimeError('defect compile failed: '+name)
             if run(cxx+objects+[str(obj),os.environ['HYP_ARCHIVE']]+link+['-o',str(exe)],a.work/(name+'-link.log')):raise RuntimeError('defect link failed: '+name)

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-3.0-only
  * Copyright (C) 2026 Corey Pennycuff
- * Independently derived hyperbolic functions using compensated exp reduction.
+ * Independently derived float hyperbolic functions using compensated exp reduction,
+ * in double-double.  The double ones are correctly rounded, in exp_log.c.
  */
 #include <ghoti.io/math/elementary.h>
 #include "elem_common.h"
@@ -29,12 +30,9 @@ static gmath_pair hy_div(gmath_pair a,gmath_pair b) {
 static gmath_pair hy_times(gmath_pair a,double factor) {
   gmath_pair r={a.hi*factor,a.lo*factor};return r;
 }
-/* Scaling is exact on the admitted normal ranges. At the upper hyperbolic
- * boundary reduction may choose n=1025, even though exp(a)/2 is finite.
- * No reconstructed large operand is passed to Dekker splitting.
- */
+/* Scaling is exact on the admitted normal ranges: below the float overflow
+ * threshold the exponent is at most 129. */
 static gmath_pair hy_scale(gmath_pair a,int exponent) {
-  if(exponent==1024)return hy_times(hy_times(a,0x1p1023),2.0);
   return hy_times(a,gmath_double((uint64_t)(exponent+1023)<<52));
 }
 static gmath_pair hy_exp_series(gmath_pair r) {
@@ -75,25 +73,6 @@ static void hy_inexact(void) {
   volatile double one=1.0,tiny=0x1p-54;
   volatile double ignored=one+tiny;(void)ignored;
 }
-static double hy_double(double x,unsigned kind) {
-  uint64_t word=gmath_bits(x),a=word&GMATH_ABS_MASK,sign=kind==1?0:word&GMATH_SIGN_BIT;
-  if(a>GMATH_INF_BITS) {
-    if(!(a&UINT64_C(0x0008000000000000)))(void)gmath_invalid();
-    return gmath_double(GMATH_QNAN_BITS);
-  }
-  if(!a)return kind==1?1.0:gmath_double(word);
-  if(a==GMATH_INF_BITS)return kind==2?gmath_double(sign|UINT64_C(0x3ff0000000000000)):gmath_double(sign|a);
-  if(kind!=2 && a>=UINT64_C(0x408633ce8fb9f87e))return gmath_overflow(sign);
-  if(a<UINT64_C(0x3c30000000000000)) {
-    if(kind!=1 && a<UINT64_C(0x0010000000000000))(void)gmath_underflow(0);
-    else hy_inexact();
-    return kind==1?1.0:gmath_double(word);
-  }
-  hy_inexact();
-  if(kind==2 && a>=UINT64_C(0x4034000000000000))return gmath_double(sign|UINT64_C(0x3ff0000000000000));
-  gmath_pair result=hy_value(gmath_double(a),kind);
-  return gmath_double(gmath_bits(result.hi+result.lo)|sign);
-}
 static uint32_t hy_fbits(float x) {uint32_t u;memcpy(&u,&x,4);return u;}
 static float hy_float_of(uint32_t u) {float x;memcpy(&x,&u,4);return x;}
 static float hy_float(float x,unsigned kind) {
@@ -117,9 +96,6 @@ static float hy_float(float x,unsigned kind) {
   gmath_pair result=hy_value((double)hy_float_of(a),kind);
   return hy_float_of(hy_fbits((float)(result.hi+result.lo))|sign);
 }
-double gmath_sinh(double x){return hy_double(x,0);}
-double gmath_cosh(double x){return hy_double(x,1);}
-double gmath_tanh(double x){return hy_double(x,2);}
 float gmath_sinhf(float x){return hy_float(x,0);}
 float gmath_coshf(float x){return hy_float(x,1);}
 float gmath_tanhf(float x){return hy_float(x,2);}

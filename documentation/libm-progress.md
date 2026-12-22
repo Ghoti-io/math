@@ -194,26 +194,20 @@ or a global accuracy proof.
 
 ## Inverse hyperbolic family
 
-Six asinh/acosh/atanh APIs in Float and Double share independently derived
-compensated logarithms and square-root residual corrections. Earlier runtime
-modules, helpers, tables, 101 result sets and the legacy aggregate remain
-unchanged. GCC16, Clang and ASan/UBSan focused checks pass on default and larger
-independent samples. Strict two-precision MPFR/mpmath regeneration and pinned
-midpoint selection pass. One cold default GCC16 suite exits zero: 107 gates,
-40 main binaries, 274 tests: 273 pass and one expected native32-long skip.
-All five inverse hyperbolic tests pass. See
+Six asinh/acosh/atanh APIs in Float and Double. The Double ones are correctly
+rounded and evaluated with log, log1p and the shared square root of pairs
+(design.md); the Float ones share independently derived compensated logarithms
+and square-root residual corrections. Strict two-precision MPFR/mpmath
+references and pinned midpoint selection accompany the family. See
 [inverse-hyperbolic.md](inverse-hyperbolic.md) for contracts, sampled witnesses
 and coverage limits.
 
 ## Hyperbolic family
 
-Six sinh/cosh/tanh APIs in Float and Double share independently derived
-compensated exponential reduction. Prior runtime modules, helpers, tables,
-95 result sets and the legacy aggregate remain unchanged. The family includes
+Six sinh/cosh/tanh APIs in Float and Double. The Double ones are correctly
+rounded and evaluated with exp and expm1 (design.md); the Float ones share
+independently derived compensated exponential reduction. The family includes
 compact directed MPFR/mpmath references and focused numerical/state/defect checks.
-All five focused tests pass with GCC16, Clang and ASan/UBSan on default/larger
-samples. One cold default GCC16 suite exits zero: 106 gates, 39 main binaries,
-268 passes and one expected native32-long skip.
 See [hyperbolic.md](hyperbolic.md) for contracts, mathematics and coverage limits.
 
 ## Cancellation-safe logarithm/exponential family

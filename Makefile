@@ -2509,7 +2509,7 @@ check-hyperbolic: $(APP_DIR)/testHyperbolic$(EXE_EXTENSION) $(APP_DIR)/$(STATIC_
 	@HYP_CC='$(CC)' HYP_CXX='$(CXX)' HYP_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
 	 HYP_LINK='$(CXXFLAGS) $(TEST_LINK_FLAGS) $(TEST_LDFLAGS) $(DEP_LIBS) $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest)' \
 	 HYP_TEST_OBJ='$(OBJ_DIR)/tests/test_hyperbolic.o' HYP_HELPER_OBJ='$(TEST_HELPER_OBJ)' \
-	 HYP_RUNTIME_OBJ='$(OBJ_DIR)/elementary/hyperbolic.o' HYP_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
+	 HYP_RUNTIME_OBJ='$(OBJ_DIR)/elementary/hyperbolic.o $(OBJ_DIR)/elementary/exp_log.o' HYP_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
 	 python3 tools/check-hyperbolic.py --test '$(APP_DIR)/testHyperbolic$(EXE_EXTENSION)' \
 	 --directory '$(CORPUS_DIR)' --work '$(BUILD_DIR)/planted-hyperbolic'
 HYP_ORACLE_DIR ?= $(BUILD_DIR)/oracle-hyperbolic
@@ -2524,7 +2524,7 @@ check-inverse-hyperbolic: $(APP_DIR)/testInverse_hyperbolic$(EXE_EXTENSION) $(AP
 	@INVH_CC='$(CC)' INVH_CXX='$(CXX)' INVH_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
 	 INVH_LINK='$(CXXFLAGS) $(TEST_LINK_FLAGS) $(TEST_LDFLAGS) $(DEP_LIBS) $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest)' \
 	 INVH_TEST_OBJ='$(OBJ_DIR)/tests/test_inverse_hyperbolic.o' INVH_HELPER_OBJ='$(TEST_HELPER_OBJ)' \
-	 INVH_RUNTIME_OBJ='$(OBJ_DIR)/elementary/inverse_hyperbolic.o' INVH_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
+	 INVH_RUNTIME_OBJ='$(OBJ_DIR)/elementary/inverse_hyperbolic.o $(OBJ_DIR)/elementary/exp_log.o' INVH_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
 	 python3 tools/check-inverse-hyperbolic.py --test '$(APP_DIR)/testInverse_hyperbolic$(EXE_EXTENSION)' \
 	 --directory '$(CORPUS_DIR)' --work '$(BUILD_DIR)/planted-inverse-hyperbolic'
 INVH_ORACLE_DIR ?= $(BUILD_DIR)/oracle-inverse-hyperbolic

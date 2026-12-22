@@ -69,29 +69,42 @@ std::string CorpusDir() {
   return env && *env ? env : "tests/corpus";
 }
 
-/* Most corpora are "input result ...".  Two pairs of functions share one each, whose
- * lines are "width input first flags low high second flags low high": log1p with expm1
- * and asin with acos. */
+/* Most corpora are "input result ...".  Some functions share one, whose lines are
+ * "width input" and then "result flags low high" for each: log1p with expm1, asin with
+ * acos, sinh with cosh and tanh, and asinh with acosh and atanh. */
 std::vector<Entry> Load(const std::string & fn) {
-  std::string dir = CorpusDir();
-  bool first = fn == "log1p" || fn == "asin";
-  bool second = fn == "expm1" || fn == "acos";
-  std::string file = !first && !second ? fn : fn == "log1p" || fn == "expm1" ? "log1p-expm1" : "inverse-trig";
-  std::ifstream in(dir + "/" + file + ".corpus");
+  static const struct {
+    const char * fn;
+    const char * file;
+    int column;
+  } shared[] = {{"log1p", "log1p-expm1", 0}, {"expm1", "log1p-expm1", 1}, {"asin", "inverse-trig", 0},
+                {"acos", "inverse-trig", 1}, {"sinh", "hyperbolic", 0}, {"cosh", "hyperbolic", 1},
+                {"tanh", "hyperbolic", 2}, {"asinh", "inverse-hyperbolic", 0}, {"acosh", "inverse-hyperbolic", 1},
+                {"atanh", "inverse-hyperbolic", 2}};
+  std::string file = fn;
+  int column = -1;
+  for (const auto & sh : shared) {
+    if (fn == sh.fn) {
+      file = sh.file;
+      column = sh.column;
+    }
+  }
+  std::ifstream in(CorpusDir() + "/" + file + ".corpus");
   std::vector<Entry> out;
   std::string line;
   while (std::getline(in, line)) {
-    unsigned long long a, r, r2;
+    unsigned long long a, r[3];
     if (line.empty() || line[0] == '#') {
       continue;
     }
-    if (first || second) {
-      if (std::sscanf(line.c_str(), "64 %llx %llx %*s %*s %*s %llx", &a, &r, &r2) == 3) {
-        out.push_back({a, first ? r : r2});
+    if (column >= 0) {
+      int n = std::sscanf(line.c_str(), "64 %llx %llx %*s %*s %*s %llx %*s %*s %*s %llx", &a, &r[0], &r[1], &r[2]);
+      if (n >= 2 + column) {
+        out.push_back({a, r[column]});
       }
     }
-    else if (std::sscanf(line.c_str(), "%llx %llx", &a, &r) == 2) {
-      out.push_back({a, r});
+    else if (std::sscanf(line.c_str(), "%llx %llx", &a, &r[0]) == 2) {
+      out.push_back({a, r[0]});
     }
   }
   return out;

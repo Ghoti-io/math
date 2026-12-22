@@ -425,7 +425,7 @@ TEST(CorrectRoundingInverse, SlowSquareRootMeetsItsBound) {
     /* Exact squares of 128 bits, so the root is known. */
     rmp root = rm_add(Mp(Significand(&s)), rm_scale(Mp(Significand(&s)), -60));
     root = rm_scale(root, static_cast<int>(Next(&s) % 200) - 100);
-    rmp off = MpAbs(rm_sub(gmath_arc_sqrt_mp(rm_mul(root, root)), root));
+    rmp off = MpAbs(rm_sub(gmath_cr_sqrt_mp(rm_mul(root, root)), root));
     wrong += rm_cmp(off, rm_scale(root, -253)) > 0;
   }
   EXPECT_EQ(wrong, 0);

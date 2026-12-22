@@ -84,6 +84,7 @@
 #include "atan2_table.h"
 #include "cr_constants.h"
 #include "cr_driver.h"
+#include "cr_sqrt.h"
 #include "elem_common.h"
 #include "sqrt_impl.h"
 
@@ -216,29 +217,6 @@ static inline gmath_pair gmath_arc_tan_fast(double ax, double * err) {
 /* ------------------------------------------------------------------------- */
 
 /*
- * The square root of a positive a, to within 2^-253.
- *
- * a = m 4^k, 1 <= m < 4.  y starts as the reciprocal root of m in double, within
- * 2.5u, and Newton's step y + y (1 - m y^2)/2 takes a relative error e to
- * -3e^2/2 - e^3/2: 2^-102, 2^-204 and 2^-408.  In the last step y^2 and its product by
- * m truncate below 2^-254, which half counts, and the sum below 2^-255; m y adds
- * 2^-255: below 2^-253.4.  (A start from another rounding mode is within 5u, and the
- * last error of the iteration still below 2^-390.)
- */
-static rmp gmath_arc_sqrt_mp(rmp a) {
-  int odd = a.e & 1;
-  int k = (a.e - odd) / 2;
-  rmp one = rm_uint(1);
-  rmp m = rm_scale(a, -2 * k);
-  rmp y = rm_raw(gmath_bits(1.0 / gmath_sqrt_impl(gmath_double(rm_pack(m, 52, 1023)))), 52, 1023);
-  for (int i = 0; i < 3; ++i) {
-    rmp rest = rm_sub(one, rm_mul(m, rm_mul(y, y)));
-    y = rm_add(y, rm_scale(rm_mul(y, rest), -1));
-  }
-  return rm_scale(rm_mul(m, y), k);
-}
-
-/*
  * The angle in (0, pi) of the point (x, y), y > 0 and x != 0, to within
  * 2^-GMATH_CR_MP_ERROR (2^-249 in fact) if x and y are within 2^-252.
  *
@@ -259,7 +237,7 @@ static rmp gmath_arc_mp(rmp x, rmp y) {
   x.s = 0;
   rmp y2 = rm_mul(y, y);
   for (int i = 0; i < 6; ++i) {
-    x = rm_add(x, gmath_arc_sqrt_mp(rm_add(rm_mul(x, x), y2)));
+    x = rm_add(x, gmath_cr_sqrt_mp(rm_add(rm_mul(x, x), y2)));
   }
   rmp t = rm_div(y, x);
   rmp t2 = rm_mul(t, t);
@@ -285,7 +263,7 @@ static rmp gmath_arc_atan2_mp(double y, double x) {
  * last bit is not below 2^-224. */
 static rmp gmath_arc_unit_mp(double x, int cosine) {
   rmp rx = rm_raw(gmath_bits(x), 52, 1023);
-  rmp side = gmath_arc_sqrt_mp(rm_sub(rm_uint(1), rm_mul(rx, rx)));
+  rmp side = gmath_cr_sqrt_mp(rm_sub(rm_uint(1), rm_mul(rx, rx)));
   if (cosine) {
     return gmath_arc_mp(rx, side);
   }
