@@ -21,7 +21,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from atan_reference import fraction,power,round_word,TINY,LARGE,PIO2
 import gmpy2
 ROOT=Path(__file__).resolve().parents[2]
-SOURCE_SHA='e95c2adea77e5b43f9c3ea8fcfcc475df6f288ccc696d59a53d48e47114a7bc3'
+SOURCE_SHA='82cf1c4705ce0232244742019c248ab12a780f6f56b27458dd808641d61586d2'
 HELPER_SHA='1c5133eec6e6d4c8016779f9575e84c45d212d3b8ffc94fa36f6cbf7d0596992'
 TABLE_SHA='7934213cfb5f9a4733d93afb9d44a37f23638e0118aa9fe4d3e93a7b5eb9c119'
 
