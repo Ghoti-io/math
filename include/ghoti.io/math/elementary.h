@@ -49,17 +49,17 @@ extern "C" {
 /**
  * @brief The sine of @p x, in radians.
  *
- * The result is within 1 unit in the last place of the true value for every
- * finite @p x, up to `DBL_MAX`: the argument is reduced exactly (Payne-Hanek),
- * so a huge @p x near a multiple of pi/2 is as accurate as any other (below 2^20
- * a cheaper reduction is used where it gives the same bits).  The kernel is a
- * table of the leading bits of the reduced argument with a short correction in
- * double, so the result is not always the correctly rounded one: measured over
- * `tests/corpus` it is at most 0.52 ulp, and over hundreds of millions of random
- * arguments at most 0.53 ulp.
+ * Correctly rounded: the double nearest to the exact value, ties to even, for every
+ * finite @p x up to `DBL_MAX`.  The argument is reduced exactly, so a huge @p x next
+ * to a multiple of pi/2 is as accurate as any other.  A computation in double with a
+ * proven error bound decides almost every argument; the others are computed
+ * again in 256 bits.  That those decide is known, by published exhaustive searches,
+ * for |x| <= 2.57 and |x| >= 2^10; between them no published figure was found, and
+ * there the error is proven to be at most 0.5 + 2^-186 ulp (documentation/design.md).
  *
- * Special values follow C99 Annex F.  `gmath_sin(+-0)` is `+-0` and a
- * subnormal @p x is returned unchanged.  An infinite @p x raises the invalid
+ * Special values follow C99 Annex F.  `gmath_sin(+-0)` is `+-0`, without an
+ * exception, and an @p x below 2^-27 in magnitude is returned unchanged, with
+ * inexact, and underflow if it is subnormal.  An infinite @p x raises the invalid
  * exception and gives a NaN; a NaN gives a NaN.  Every NaN returned is the
  * same quiet NaN (all bits of the sign and payload fixed), so results hash
  * identically on every target.
@@ -72,10 +72,11 @@ GMATH_API double gmath_sin(double x);
 /**
  * @brief The cosine of @p x, in radians.
  *
- * Within 1 ulp of the true value for every finite @p x, with the exact
- * argument reduction of ::gmath_sin; at most 0.52 ulp over `tests/corpus`, 0.53
- * over random arguments.
- * `gmath_cos(+-0)` and the cosine of any @p x below 2^-27 in magnitude is 1.
+ * Correctly rounded in the way of ::gmath_sin, for every finite @p x; the range
+ * without a published figure is 1.57 < |x| < 2^10.
+ *
+ * `gmath_cos(+-0)` is 1, without an exception, and the cosine of any other @p x below
+ * 2^-27 in magnitude is 1 with inexact.
  * An infinite or NaN @p x gives the NaN described at ::gmath_sin.
  *
  * @param x The angle, in radians.
@@ -86,10 +87,10 @@ GMATH_API double gmath_cos(double x);
 /**
  * @brief The tangent of @p x, in radians.
  *
- * Within 1 ulp of the true value for every finite @p x, with the exact
- * argument reduction of ::gmath_sin; at most 0.53 ulp over `tests/corpus`, 0.57
- * over random arguments.
- * `gmath_tan(+-0)` is `+-0` and a subnormal @p x is returned unchanged.  The
+ * Correctly rounded in the way of ::gmath_sin, for every finite @p x; the range
+ * without a published figure is 1.107 < |x| < 16.
+ *
+ * Zeros and an @p x below 2^-27 in magnitude are handled as by ::gmath_sin.  The
  * result is always finite: no double is close enough to an odd multiple of
  * pi/2 for the tangent to overflow.  An infinite or NaN @p x gives the NaN
  * described at ::gmath_sin.

@@ -13,62 +13,39 @@
 A test that has never been seen to fail may measure nothing.  For each defect
 below, this builds a copy of src/elementary with one literal replacement
 applied (the replacement must match exactly once and must change the file),
-links the copy with testTrig's object, and requires testTrig to fail on the
-oracle corpus, naming Trig.CorpusIsWithinOneUlp.  The unplanted copy is the
-control: it must pass, which is what makes a failure mean the defect and not
-the build.
+runs a test against the copy, and requires the test named with the plant to
+fail.  The unplanted copy is the control: it must pass, which is what makes a
+failure mean the defect and not the build.
 
-Four families:
+The families:
 
-  oracle   a defect in the library that the accuracy check must catch:
-           a coefficient or table entry wrong by more than rounding, a
-           reduction branch skipped or shortened, a quadrant or sign wrong, a
-           fast path taken too far, a kernel term dropped
-  hash     a defect too small for the accuracy bounds to see (a coefficient
-           perturbed by one unit in its last place) that the committed corpus
-           hash must still catch, because a different bit on one target is
-           what the cross-target gate exists for
-  kernel   a defect in the kernel's table that no corpus input can show, caught
-           by testTrig_kernel, which checks every row against an independent
-           series (built here from the planted copy of trig.c)
+  oracle   a defect of the library that changes results, caught by testTrig on the
+           oracle's corpus (Trig.CorpusIsCorrectlyRounded unless another test is
+           named)
+  hash     that a changed result is seen by the committed corpus hash as well,
+           which is what the cross-target gate uses
+  bound    a defect that correct rounding hides, or nearly: a fast path less
+           accurate than it claims is wrong for few arguments, and one that knows
+           it is only slow.  Caught by the tests that hold each part to its
+           derived error: testTrig_kernel (the table and the sums),
+           testTrig_reduce (the three reductions) and testCorrect_rounding_trig (each
+           path of each function, and the constants of the slow one)
   corpus   a defect in the oracle's data, not the library: a wrong answer, a
            truncated file and a missing file, which testTrig must refuse
            (the oracle test fails, it does not skip)
 
-What is NOT planted, and why (story 3a).  Every defect that moves a result
-by less than a rounding for all but a vanishing share of inputs is invisible
-to any test that runs the function, however many inputs it has, and is
-accepted:
+What is NOT planted, because no test can see it: one ulp of a low column of the
+table, 2^-107 of the value it corrects.  (testTrig_kernel holds those columns to
+2^-100, so a wrong or a zeroed one is seen.)
 
-  - one ulp of a polynomial tail coefficient S2, S3, C2, C3, T2 .. T6: the
-    term is at most z^2 .. z^6 (z <= 2^-8) times the coefficient's own
-    weight, so one ulp of it moves a result by under 2^-89 of itself (2^-103
-    for S3, C3), and changes a correctly rounded result for about one argument
-    in 2^36 or fewer.  Measured: 3e6 random arguments per direction in each of four ranges
-    (the table region, the direct region log-uniform and uniform, and the
-    reduced range 0.8 .. 1000) changed no result of sin, cos or tan for any of
-    these coefficients in either direction, while S0, C0 and T0 change about
-    one in 2^10 of the direct range and S1, C1 and T1 one in 2^22 or 2^20
-  - one ulp of a "lo" column (sin_lo, cos_lo) or of d0 or e0: each is a
-    rounding correction of about 2^-54 of the value it corrects, so one ulp
-    of it is 2^-107; testTrig_kernel checks d0 and e0 exactly against the
-    table's own definition (a one-ulp change is seen there) and the lo
-    columns to 2^-100 (a zeroed one is seen by the corpus and by that test, a
-    one-ulp change of one is not)
-  - rows 229 to 255 of the table, which no reduced argument reaches (a >
-    pi/4); testTrig_kernel checks them against the series, the corpus cannot
-
-Visible only through the corpus hash, by design: one ulp of S0, C0, T0
-(about one argument in 2^10 of the direct range), and of S1, C1 and T1 (one in
-2^22), for which gen_corpus.py carries 18 witnesses found by search.
-
-Since story 4 the corpus hash covers eight functions: the probe the hash plants
-build links the planted trig.o with the library's own objects for the other five
-(PLANT_OTHER_OBJS), and the committed hash file has a line per function.
-tools/check-planted-elem.py does the same for atan2, exp, log, pow and hypot.
+The probe the hash plant builds links the planted trig.o with the library's own
+objects for the other functions (PLANT_OTHER_OBJS).  tools/check-planted-elem.py
+does the same for atan2, exp, log, pow and hypot.
 
 Run by `make check-planted` from the library directory, with the build's
-compile and link flags in the PLANT_* environment variables.
+compile and link flags in the PLANT_* environment variables; PLANT_JOBS plants are
+built at a time.  PLANT_ONLY, a regular expression, keeps the plants whose name
+matches it (for work on one of them; the gate never sets it).
 """
 
 import math
@@ -78,6 +55,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 env = os.environ
@@ -93,8 +71,11 @@ ld_path = env["PLANT_LD_PATH"]
 other_objs = shlex.split(env["PLANT_OTHER_OBJS"])
 SRC = Path("src/elementary")
 CORPUS = Path("tests/corpus")
-ORACLE_TEST = "Trig.CorpusIsWithinOneUlp"
-SOURCES = ("trig.c", "trig_tables.h", "trig_kernel_table.h")
+ORACLE_TEST = "Trig.CorpusIsCorrectlyRounded"
+SOURCES = ("trig.c", "trig_tables.h", "trig_kernel_table.h", "cr_constants.h", "cr_driver.h", "elem_common.h",
+           "remaining_mp.h")
+JOBS = int(env.get("PLANT_JOBS", "4"))
+ONLY = env.get("PLANT_ONLY", "")
 
 failures = []
 
@@ -141,27 +122,25 @@ def variant(name, patches):
     return d
 
 
-def kernel_variant(name, patches):
-    """stage(), then build tests/unit/test_trig_kernel.cpp against the planted trig.c."""
+def bound_variant(name, patches, source):
+    """stage(), then build tests/unit/<source>, which includes trig.c, against the planted one; the
+    library's own functions, which it calls as well, are linked from the planted trig.o."""
     d = stage(name, patches)
     if d is None:
         return None
-    text = Path("tests/unit/test_trig_kernel.cpp").read_text()
+    text = (Path("tests/unit") / source).read_text()
     inc = '#include "../../src/elementary/trig.c"'
     if text.count(inc) != 1:
-        fail("%s: test_trig_kernel.cpp no longer includes trig.c by that name" % name)
+        fail("%s: %s no longer includes trig.c by that name" % (name, source))
         return None
-    (d / "test_trig_kernel.cpp").write_text(text.replace(inc, '#include "%s"' % (d / "trig.c").resolve()))
-    r = subprocess.run(cxx + cxx_include + ["-c", str(d / "test_trig_kernel.cpp"), "-o", str(d / "test_trig_kernel.o")],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        fail("%s: the planted kernel test does not compile:\n%s" % (name, r.stderr))
-        return None
-    r = subprocess.run(cxx + ["-o", str(d / "testTrigKernel"), str(d / "test_trig_kernel.o")] + ldflags,
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        fail("%s: the planted kernel test does not link:\n%s%s" % (name, r.stdout, r.stderr))
-        return None
+    (d / source).write_text(text.replace(inc, '#include "%s"' % (d / "trig.c").resolve()))
+    for cmd in (cc + cflags + ["-c", str(d / "trig.c"), "-o", str(d / "trig.o")],
+                cxx + cxx_include + ["-c", str(d / source), "-o", str(d / "test.o")],
+                cxx + ["-o", str(d / "testBound"), str(d / "test.o"), str(d / "trig.o")] + ldflags):
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            fail("%s: the planted %s does not build:\n%s%s" % (name, source, r.stdout, r.stderr))
+            return None
     return d
 
 
@@ -175,17 +154,17 @@ def run_test(d, corpus_dir=None):
     return r.returncode, failed, r.stdout
 
 
-def expect_oracle_fails(name, patches):
+def expect_oracle_fails(name, patches, want=ORACLE_TEST):
     d = variant(name, patches)
     if d is None:
         return
     rc, failed, out = run_test(d)
     if rc == 0:
         fail("%s: testTrig passed with the defect planted" % name)
-    elif ORACLE_TEST not in failed:
-        fail("%s: testTrig failed (%s) but not the oracle test:\n%s" % (name, failed, out[-1500:]))
+    elif want not in failed:
+        fail("%s: testTrig failed (%s) but not %s:\n%s" % (name, failed, want, out[-1500:]))
     else:
-        print("  ok   %-34s caught by %s" % (name, ", ".join(failed)))
+        print("  ok   %-52s caught by %s" % (name, want))
 
 
 def build_probe(d, extra=()):
@@ -217,31 +196,37 @@ def expect_hash_fails(name, patches):
     elif "FAIL" not in out:
         fail("%s: the hash gate failed without saying FAIL:\n%s" % (name, out))
     else:
-        print("  ok   %-34s caught by the corpus hash" % name)
+        print("  ok   %-52s caught by the corpus hash" % name)
 
 
-def run_kernel_test(d):
+def run_bound_test(d, only=None):
     e = dict(env)
     e["LD_LIBRARY_PATH"] = ld_path + (":" + e["LD_LIBRARY_PATH"] if e.get("LD_LIBRARY_PATH") else "")
-    r = subprocess.run([str(d / "testTrigKernel"), "--gtest_brief=1"], capture_output=True, text=True, env=e)
-    failed = sorted(set(re.findall(r"\[\s*FAILED\s*\]\s+(TrigKernel\.\w+)", r.stdout)))
+    cmd = [str(d / "testBound"), "--gtest_brief=1"] + (["--gtest_filter=" + only] if only else [])
+    r = subprocess.run(cmd, capture_output=True, text=True, env=e)
+    failed = sorted(set(re.findall(r"\[\s*FAILED\s*\]\s+(\w+\.\w+)", r.stdout)))
     return r.returncode, failed, r.stdout
 
 
-def expect_kernel_test_fails(name, patches, want):
-    d = kernel_variant(name, patches)
+KERNEL = "test_trig_kernel.cpp"
+REDUCE = "test_trig_reduce.cpp"
+ROUNDING = "test_correct_rounding_trig.cpp"
+SUITE = {KERNEL: "TrigKernel.", REDUCE: "TrigReduce.", ROUNDING: "CorrectRoundingTrig."}
+
+
+def expect_bound_fails(name, patches, source, want):
+    want = SUITE[source] + want
+    d = bound_variant(name, patches, source)
     if d is None:
         return
-    rc, failed, out = run_kernel_test(d)
-    if rc == 0:
-        fail("%s: testTrig_kernel passed with the defect planted" % name)
-    elif want not in failed:
-        fail("%s: testTrig_kernel failed (%s) but not %s:\n%s" % (name, failed, want, out[-1500:]))
+    rc, failed, out = run_bound_test(d, want)
+    if rc == 0 or want not in failed:
+        fail("%s: %s did not fail with the defect planted (exit %d):\n%s" % (name, want, rc, out[-1500:]))
     else:
-        print("  ok   %-34s caught by %s" % (name, want))
+        print("  ok   %-52s caught by %s" % (name, want))
 
 
-COLUMNS = ("sin_hi", "sin_lo", "cos_hi", "cos_lo", "tan", "d0", "cot", "e0")
+COLUMNS = ("sin_hi", "sin_lo", "cos_hi", "cos_lo")
 
 
 def row_patch(k, col, how):
@@ -253,13 +238,7 @@ def row_patch(k, col, how):
         return ("trig_kernel_table.h", "", "")
     vals = [v.strip() for v in m.group(1).split(",")]
     i = COLUMNS.index(col)
-    v = float.fromhex(vals[i])
-    if how == "zero":
-        vals[i] = "0x0.0p+0"
-    elif how == "up":
-        vals[i] = math.nextafter(v, math.inf).hex()
-    else:
-        vals[i] = math.nextafter(v, -math.inf).hex()
+    vals[i] = "0x0.0p+0" if how == "zero" else math.nextafter(float.fromhex(vals[i]), math.inf).hex()
     return ("trig_kernel_table.h", m.group(0), "  /* %3d */ {%s}," % (k, ", ".join(vals)))
 
 
@@ -285,120 +264,137 @@ if ctl is not None:
         else:
             print("  ok   control: the unplanted copy has the committed hash")
 
-# Oracle-class defects.
 T = "trig_tables.h"
 K = "trig_kernel_table.h"
+N = "cr_constants.h"
+D = "cr_driver.h"
 C = "trig.c"
-# A coefficient wrong in its 9th or 11th hexadecimal digit (2^-36, 2^-44 of itself).
-expect_oracle_fails("coefficient/sin S0 off by 2^-36", [(K, "gmath_trig_sin_tail[GMATH_TRIG_SIN_DEGREE + 1] = {-0x1.5555555555555p-3", "gmath_trig_sin_tail[GMATH_TRIG_SIN_DEGREE + 1] = {-0x1.5555555655555p-3")])
-expect_oracle_fails("coefficient/sin S0 off by 2^-44", [(K, "gmath_trig_sin_tail[GMATH_TRIG_SIN_DEGREE + 1] = {-0x1.5555555555555p-3", "gmath_trig_sin_tail[GMATH_TRIG_SIN_DEGREE + 1] = {-0x1.5555555555655p-3")])
-expect_oracle_fails("coefficient/cos C0 off by 2^-36", [(K, "gmath_trig_cos_tail[GMATH_TRIG_COS_DEGREE + 1] = {-0x1.0000000000000p-1", "gmath_trig_cos_tail[GMATH_TRIG_COS_DEGREE + 1] = {-0x1.0000000100000p-1")])
-expect_oracle_fails("coefficient/tan T0 off by 2^-36", [(K, "gmath_trig_tan_tail[GMATH_TRIG_TAN_DEGREE + 1] = {0x1.5555555555555p-2", "gmath_trig_tan_tail[GMATH_TRIG_TAN_DEGREE + 1] = {0x1.5555555655555p-2")])
-expect_oracle_fails("coefficient/tan T1 off by 2^-24", [(K, "0x1.1111111111111p-3, 0x1.ba1ba1ba1ba4ep-5", "0x1.1111121111111p-3, 0x1.ba1ba1ba1ba4ep-5")])
-expect_oracle_fails("coefficient/sin S1 off by 2^-24", [(K, "0x1.1111111110ea6p-7", "0x1.1111121110ea6p-7")])
-expect_oracle_fails("coefficient/cos C1 off by 2^-24", [(K, "0x1.5555555554eaep-5", "0x1.5555565554eaep-5")])
-expect_oracle_fails("reduction/skipped (sin, cos, tan)", [(C, "#define GMATH_PIO4 0x1.921fb54442d18p-1", "#define GMATH_PIO4 0x1p20")])
-expect_oracle_fails("reduction/no reflection past 1/2", [(C, "if (f[7] & 0x80000000u) {", "if (0 && (f[7] & 0x80000000u)) {")])
-expect_oracle_fails("reduction/window of 160 bits not 256", [(C, "a[i] = gmath_two_over_pi[j0 + 2 + 7 - i]; /* least significant first */", "a[i] = i < 3 ? 0u : gmath_two_over_pi[j0 + 2 + 7 - i];")])
-expect_oracle_fails("reduction/pi/2 low word dropped", [(C, "hi * GMATH_PIO2_LO + lo * GMATH_PIO2_HI", "lo * GMATH_PIO2_HI")])
-expect_oracle_fails("reduction/remainder tail dropped", [(C, "double r = ((pl + qh * l) + qh * ups) + (ph * cosm1 + ql * b);", "double r = ((pl + qh * (l * 0.0)) + qh * ups) + (ph * cosm1 + ql * b);")])
-expect_oracle_fails("quadrant/cos sign", [(C, "((n + 1) & 2) ? sg ^ SIGN_BIT : sg", "(n & 2) ? sg ^ SIGN_BIT : sg")])
-expect_oracle_fails("quadrant/sin sign", [(C, "(n & 2) ? sign ^ sg ^ SIGN_BIT : sign ^ sg", "sign ^ sg")])
-expect_oracle_fails("quadrant/tan sign", [(C, "(n & 1) ? sign ^ rs ^ SIGN_BIT : sign ^ rs", "sign ^ rs")])
-expect_oracle_fails("quadrant/sin loses the remainder's sign", [(C, "uint64_t sg = (n & 1) ? 0 : rs;", "uint64_t sg = 0;")])
-expect_oracle_fails("fast path/sin returns x up to 2^-20", [(C, "if (ax < 0x1p-28) {\n    return x;\n  }\n  double rh = ax, rl = 0.0, h, l;\n  uint64_t rs;\n  int n = 0;\n  if (ax > GMATH_PIO4) {\n    n = reduce_any(ax, &rh, &rl);\n  }\n  unpack_remainder(rh, rl, &h, &l, &rs);\n  /* Even quadrants", "if (ax < 0x1p-20) {\n    return x;\n  }\n  double rh = ax, rl = 0.0, h, l;\n  uint64_t rs;\n  int n = 0;\n  if (ax > GMATH_PIO4) {\n    n = reduce_any(ax, &rh, &rl);\n  }\n  unpack_remainder(rh, rl, &h, &l, &rs);\n  /* Even quadrants")])
+plants = []
 
-# The kernel (kernel_front and the formulas): each is a defect of the table-driven
-# method, not of a number.
-expect_oracle_fails("kernel/slice index off by one", [(C, "- GMATH_TRIG_INDEX_BASE) &", "- GMATH_TRIG_INDEX_BASE + 1) &")])
-expect_oracle_fails("kernel/b is h rounded to 5 bits too", [(C, "*b = h - double_of(hb & ~((1ull << GMATH_TRIG_SLICE_SHIFT) - 1));", "*b = h - double_of(hb & ~((1ull << (GMATH_TRIG_SLICE_SHIFT + 1)) - 1));")])
-expect_oracle_fails("kernel/direct path taken up to 2^-3", [(C, "#define GMATH_TRIG_DIRECT 0x1p-4", "#define GMATH_TRIG_DIRECT 0x1p-3")])
-expect_oracle_fails("kernel/cos correction sign of sin", [(C, "e[GMATH_TRIG_COS_LO], -e[GMATH_TRIG_SIN_HI],\n      -e[GMATH_TRIG_SIN_LO], b, l, ups, cosm1);\n  return e[GMATH_TRIG_COS_HI] + corr;", "e[GMATH_TRIG_COS_LO], e[GMATH_TRIG_SIN_HI],\n      e[GMATH_TRIG_SIN_LO], b, l, ups, cosm1);\n  return e[GMATH_TRIG_COS_HI] + corr;")])
-expect_oracle_fails("kernel/sin tail ups dropped", [(C, "*ups = u * (((s[3] * z + s[2]) * z + s[1]) * z + s[0]);", "*ups = (u * (((s[3] * z + s[2]) * z + s[1]) * z + s[0])) * 0.0;")])
-expect_oracle_fails("kernel/cos tail cosm1 dropped", [(C, "*cosm1 = z * (((c[3] * z + c[2]) * z + c[1]) * z + c[0]);", "*cosm1 = (z * (((c[3] * z + c[2]) * z + c[1]) * z + c[0])) * 0.0;")])
-expect_oracle_fails("kernel/tan d0 dropped", [(C, "((cs - th * cc) + e[GMATH_TRIG_TAN_D0])", "((cs - th * cc) + 0.0)")])
-expect_oracle_fails("kernel/cot e0 dropped", [(C, "((cc - kh * cs) + e[GMATH_TRIG_COT_E0])", "((cc - kh * cs) + 0.0)")])
-expect_oracle_fails("kernel/tan divides by cos_hi only", [(C, "/ (ch + cc);", "/ ch;")])
-expect_oracle_fails("kernel/cot refinement dropped", [(C, "return q1 + rem * q1;", "return q1 + rem * 0.0;")])
-expect_oracle_fails("kernel/tan direct tail dropped", [(C, "double rest = l + (h * z) * poly;", "double rest = l;")])
 
-# Table entries wrong by one ulp in a column that is more than a rounding
-# correction, in the first, a middle and the last reachable row, and in the
-# direct row.
-for k, col in ((0, "sin_hi"), (37, "cos_hi"), (100, "tan"), (150, "cot"), (228, "sin_hi"), (64, "cos_hi"), (255 - 27, "tan")):
-    expect_oracle_fails("table/row %d %s up one ulp" % (k, col), [row_patch(k, col, "up")])
-expect_oracle_fails("table/row 256 (a = 0) cos_hi up one ulp", [row_patch(256, "cos_hi", "up")])
-# A rounding correction dropped altogether (a zeroed entry is the "wrong entry"
-# the one-ulp plants above cannot reach in these columns).
-for k, col in ((100, "d0"), (37, "e0"), (150, "sin_lo"), (200, "cos_lo")):
-    expect_oracle_fails("table/row %d %s zeroed" % (k, col), [row_patch(k, col, "zero")])
+def oracle(name, patches, want=ORACLE_TEST):
+    plants.append((name, expect_oracle_fails, (name, patches, want)))
 
-# The fast reduction (reduce_fast): a wrong constant, a limit set too high and
-# the last part of pi/2 dropped.  (The 2^-55 floor under which it hands over to
-# the exact reduction is not planted: no double below the limit is closer than
-# 2^-60 to a multiple of pi/2, so removing the floor changes no result by more
-# than about 2^-21 ulp, and a plant that nothing can see is not one.)  Each
-# plant here is a result that is wrong only for some of the arguments the fast path takes, which is why the
-# corpus has the edges of its range (gen_corpus.py, cw_inputs).
-expect_oracle_fails("fast/P1 wrong in its last bit", [(T, "#define GMATH_CW_P1 0x1.921fb54400000p+0", "#define GMATH_CW_P1 0x1.921fb54480000p+0")])
-expect_oracle_fails("fast/P2 wrong in its last bit", [(T, "#define GMATH_CW_P2 0x1.0b4611a600000p-34", "#define GMATH_CW_P2 0x1.0b4611a640000p-34")])
-expect_oracle_fails("fast/P3 wrong in its 8th hex digit", [(T, "#define GMATH_CW_P3 0x1.3198a2e000000p-69", "#define GMATH_CW_P3 0x1.3198a2f000000p-69")])
-expect_oracle_fails("fast/P4 dropped", [(T, "#define GMATH_CW_P4 0x1.b839a252049c1p-104", "#define GMATH_CW_P4 0x0p+0")])
-expect_oracle_fails("fast/limit 2^24 not 2^20", [(C, "#define GMATH_CW_LIMIT 0x1p20", "#define GMATH_CW_LIMIT 0x1p24")])
-expect_oracle_fails("fast/limit 2^40 not 2^20", [(C, "#define GMATH_CW_LIMIT 0x1p20", "#define GMATH_CW_LIMIT 0x1p40")])
-expect_oracle_fails("fast/tail t4 dropped from lo", [(C, "double lo = (a.lo + b.lo) - nd * GMATH_CW_P4;", "double lo = a.lo + b.lo;")])
 
-# The wide fast reduction (reduce_fast_wide, 2^20 <= x < 2^30): the same kinds of
-# defect, all seen (the corpus has cw2_inputs of gen_corpus.py there: the
-# doubles either side of 2^29 and 2^30, the worst cancellations of every
-# binade, and multiples of pi/2 spread over the range).  Accepted as invisible,
-# and so not planted: Q6 dropped or wrong, which moves the remainder by
-# n * Q6 < 2^-91 against |r| >= 2^-55 (2^-36 of r, under 2^-35 ulp of a
-# result); and the last rounding of lo, 2^-104 |r| + 2^-142.
-expect_oracle_fails("wide/Q1 wrong in its last bit", [(T, "#define GMATH_CW2_Q1 0x1.921fb40000000p+0", "#define GMATH_CW2_Q1 0x1.921fb00000000p+0")])
-expect_oracle_fails("wide/Q2 wrong in its last bit", [(T, "#define GMATH_CW2_Q2 0x1.4442d00000000p-24", "#define GMATH_CW2_Q2 0x1.4442c00000000p-24")])
-expect_oracle_fails("wide/Q3 wrong in its last bit", [(T, "#define GMATH_CW2_Q3 0x1.8469880000000p-48", "#define GMATH_CW2_Q3 0x1.8469800000000p-48")])
-expect_oracle_fails("wide/Q4 wrong in its last bit", [(T, "#define GMATH_CW2_Q4 0x1.8cc5180000000p-72", "#define GMATH_CW2_Q4 0x1.8cc5100000000p-72")])
-expect_oracle_fails("wide/Q5 dropped", [(T, "#define GMATH_CW2_Q5 -0x1.fc8f8c0000000p-97", "#define GMATH_CW2_Q5 0x0p+0")])
-expect_oracle_fails("wide/limit 2^34 not 2^30", [(C, "#define GMATH_CW2_LIMIT 0x1p30", "#define GMATH_CW2_LIMIT 0x1p34")])
-expect_oracle_fails("wide/limit 2^50 not 2^30", [(C, "#define GMATH_CW2_LIMIT 0x1p30", "#define GMATH_CW2_LIMIT 0x1p50")])
-expect_oracle_fails("wide/step Q2 dropped", [(C, "double s2 = d - nd * GMATH_CW2_Q2;", "double s2 = d;")])
-expect_oracle_fails("wide/tail e dropped from lo", [(C, "double lo = (a.lo + b.lo) + (c.lo - nd * GMATH_CW2_Q6);", "double lo = 0.0;")])
+def bound(name, patches, source, want):
+    plants.append((name, expect_bound_fails, (name, patches, source, want)))
 
-# Hash-class defects: below the contract, above the committed bits.  One ulp
-# of S0, C0 and T0 changes about one argument in 2^10 of the direct range, and
-# one ulp of S1, C1 and T1 about one in 2^22, for which the corpus has the
-# witnesses of gen_corpus.py (KERNEL_WITNESSES).
-SIN_TAIL = "gmath_trig_sin_tail[GMATH_TRIG_SIN_DEGREE + 1] = {"
-COS_TAIL = "gmath_trig_cos_tail[GMATH_TRIG_COS_DEGREE + 1] = {"
-TAN_TAIL = "gmath_trig_tan_tail[GMATH_TRIG_TAN_DEGREE + 1] = {"
-expect_hash_fails("coefficient/sin S0 up one ulp", [(K, SIN_TAIL + "-0x1.5555555555555p-3", SIN_TAIL + "-0x1.5555555555556p-3")])
-expect_hash_fails("coefficient/cos C0 up one ulp", [(K, COS_TAIL + "-0x1.0000000000000p-1", COS_TAIL + "-0x1.fffffffffffffp-2")])
-expect_hash_fails("coefficient/tan T0 up one ulp", [(K, TAN_TAIL + "0x1.5555555555555p-2", TAN_TAIL + "0x1.5555555555556p-2")])
-expect_hash_fails("coefficient/sin S1 up one ulp", [(K, "0x1.1111111110ea6p-7", "0x1.1111111110ea7p-7")])
-expect_hash_fails("coefficient/sin S1 down one ulp", [(K, "0x1.1111111110ea6p-7", "0x1.1111111110ea5p-7")])
-expect_hash_fails("coefficient/cos C1 up one ulp", [(K, "0x1.5555555554eaep-5", "0x1.5555555554eafp-5")])
-expect_hash_fails("coefficient/cos C1 down one ulp", [(K, "0x1.5555555554eaep-5", "0x1.5555555554eadp-5")])
-expect_hash_fails("coefficient/tan T1 up one ulp", [(K, "0x1.1111111111111p-3, 0x1.ba1ba1ba1ba4ep-5", "0x1.1111111111112p-3, 0x1.ba1ba1ba1ba4ep-5")])
-expect_hash_fails("coefficient/tan T1 down one ulp", [(K, "0x1.1111111111111p-3, 0x1.ba1ba1ba1ba4ep-5", "0x1.1111111111110p-3, 0x1.ba1ba1ba1ba4ep-5")])
 
-# Kernel-class defects: wrong table entries that no input of the corpus can
-# show (rounding corrections, rows no argument reaches), seen by testTrig_kernel.
-KT = "TrigKernel.TableRowsMatchAnIndependentSeries"
-ktc = kernel_variant("kernel-control", [])
-if ktc is not None:
-    rc, failed, out = run_kernel_test(ktc)
-    if rc != 0:
-        fail("control: testTrig_kernel fails on the unplanted copy:\n%s" % out[-1500:])
-    else:
-        print("  ok   control: the unplanted copy passes testTrig_kernel")
-expect_kernel_test_fails("table/row 100 d0 up one ulp", [row_patch(100, "d0", "up")], KT)
-expect_kernel_test_fails("table/row 37 e0 down one ulp", [row_patch(37, "e0", "down")], KT)
-expect_kernel_test_fails("table/row 240 cos_hi up one ulp (unreachable)", [row_patch(240, "cos_hi", "up")], KT)
-expect_kernel_test_fails("table/row 5 sin_lo zeroed", [row_patch(5, "sin_lo", "zero")], KT)
-expect_kernel_test_fails("table/row 128 cot up one ulp", [row_patch(128, "cot", "up")], KT)
-expect_kernel_test_fails("ktest/slice index not masked", [(C, ") & (GMATH_TRIG_ROWS - 1);", ");")], "TrigKernel.TheRowIndexIsInRangeForEveryReducedArgument")
-expect_kernel_test_fails("ktest/slice index off by one", [(C, "- GMATH_TRIG_INDEX_BASE) &", "- GMATH_TRIG_INDEX_BASE + 1) &")], "TrigKernel.TheRowIndexIsInRangeForEveryReducedArgument")
+# ----- defects that change results -----
+
+oracle("reduction/skipped", [(C, "#define GMATH_PIO4 0x1.921fb54442d18p-1", "#define GMATH_PIO4 0x1p20")])
+oracle("reduction/no reflection past 1/2", [(C, "*negative = (res[words - 1] & 0x80000000u) != 0;", "*negative = 0;")])
+oracle("reduction/window of 160 bits not 256", [(C, "#define GMATH_TRIG_WINDOW 8", "#define GMATH_TRIG_WINDOW 5")])
+oracle("reduction/pi/2 low word dropped", [(C, "hi * GMATH_PIO2_LO + lo * GMATH_PIO2_HI", "lo * GMATH_PIO2_HI")])
+oracle("reduction/a word of 2/pi wrong", [(T, "0x06492eeau", "0x06492eebu")])
+oracle("quadrant/sign of the sine and cosine", [(C, "^ (((uint64_t)n & 2) << 62);", "^ (((uint64_t)n & 0) << 62);")])
+oracle("quadrant/sign of the tangent", [(C, "*sign = rs ^ ((uint64_t)odd << 63);", "*sign = rs;")])
+oracle("quadrant/sine loses the remainder's sign", [(C, "*sign = (rs & (odd - 1))", "*sign = (rs & (odd & 2))")])
+oracle("quadrant/cosine one quadrant off", [(C, "gmath_trig_sin_fast(gmath_double(ab), 1, &sign, &err)", "gmath_trig_sin_fast(gmath_double(ab), 3, &sign, &err)")])
+oracle("tiny/threshold 2^-20", [(C, "#define GMATH_TRIG_TINY 0x1p-27", "#define GMATH_TRIG_TINY 0x1p-20")])
+oracle("tiny/threshold 2^-26", [(C, "#define GMATH_TRIG_TINY 0x1p-27", "#define GMATH_TRIG_TINY 0x1p-26")])
+oracle("tiny/cosine raises nothing", [(C, "(void)gmath_cr_tiny(1.0); /* inexact */", "(void)0;")], "Trig.FlagsNextToZeroAreThoseOfTheRounding")
+oracle("tiny/no flag for a subnormal", [(D, "(void)gmath_underflow(0);", "(void)0;")], "Trig.FlagsNextToZeroAreThoseOfTheRounding")
+oracle("kernel/row off by one", [(C, "[gmath_bits(t) & (GMATH_TRIG_ROWS - 1)]", "[(gmath_bits(t) + 1) & (GMATH_TRIG_ROWS - 1)]")])
+oracle("kernel/remainder tail dropped", [(C, " + l * (qh - ph * b)))", " + (l * 0.0) * (qh - ph * b)))")])
+oracle("kernel/cosine with the sign of the sine", [(C, "uint64_t flip = odd << 63;", "uint64_t flip = 0 * odd;")])
+oracle("kernel/quotient not corrected", [(C, "gmath_fast_two_sum(q, rest / den.hi)", "gmath_fast_two_sum(q, 0.0 * rest / den.hi)")])
+oracle("kernel/quotient remainder's sign", [(C, "(num.lo - q * den.lo)", "(num.lo + q * den.lo)")])
+for k, col in ((1, "sin_hi"), (37, "cos_hi"), (100, "sin_hi"), (150, "cos_hi"), (200, "sin_hi"), (0, "cos_hi")):
+    oracle("table/row %d %s up one ulp" % (k, col), [row_patch(k, col, "up")])
+
+# The limits of the fast reductions, set too high.
+oracle("fast/limit 2^24 not 2^20", [(C, "#define GMATH_CW_LIMIT 0x1p20", "#define GMATH_CW_LIMIT 0x1p24")])
+oracle("fast/limit 2^40 not 2^20", [(C, "#define GMATH_CW_LIMIT 0x1p20", "#define GMATH_CW_LIMIT 0x1p40")])
+oracle("wide/limit 2^34 not 2^30", [(C, "#define GMATH_CW2_LIMIT 0x1p30", "#define GMATH_CW2_LIMIT 0x1p34")])
+oracle("wide/limit 2^50 not 2^30", [(C, "#define GMATH_CW2_LIMIT 0x1p30", "#define GMATH_CW2_LIMIT 0x1p50")])
+
+# Each function with its fast path trusted always, and with a slow path that is another
+# function's.
+for fn, slow, other in (("sin", "gmath_trig_sin_mp(x, 0)", "gmath_trig_sin_mp(x, 1)"),
+                        ("cos", "gmath_trig_sin_mp(x, 1)", "gmath_trig_sin_mp(x, 0)"),
+                        ("tan", "gmath_trig_tan_mp(x)", "rm_neg(gmath_trig_tan_mp(x))")):
+    call = "return gmath_trig_slow_result(%s);" % slow
+    oracle("path/%s trusts its fast path" % fn, [(C, call, "if (err < 0.0) " + call)])
+    oracle("path/%s has a wrong slow path" % fn, [(C, call, "return gmath_trig_slow_result(%s);" % other)])
+oracle("path/sin, slow, sign of the argument", [(C, "    n = -n & 3;", "    n = n & 3;")])
+oracle("path/sin and cos, slow, sign of the quadrant", [(C, "return (n & 2) ? rm_neg(v) : v;", "return v;")])
+oracle("path/tan, slow, sign of the quadrant", [(C, "(n & 1) ? rm_neg(rm_div(c, s))", "(n & 1) ? rm_div(c, s)")])
+
+# ----- defects that only a bound shows -----
+
+# The fast path: bounds claimed too small, and errors above the derived ones.
+bound("bound/sin's too small", [(C, "z * 0x1p-49 + 0x1p-78", "z * 0x1p-52 + 0x1p-81")], ROUNDING, "SinFastPathStaysWithinItsBound")
+bound("bound/cos's too small", [(C, "z * 0x1p-49 + 0x1p-78", "z * 0x1p-52 + 0x1p-81")], ROUNDING, "CosFastPathStaysWithinItsBound")
+bound("bound/tan's too small", [(C, "z * 0x1p-48 + 0x1p-77", "z * 0x1p-52 + 0x1p-81")], ROUNDING, "TanFastPathStaysWithinItsBound")
+bound("bound/table low columns not used, sin", [(C, "((pl + ql * b)", "((0.0 * pl + ql * b)")], ROUNDING, "SinFastPathStaysWithinItsBound")
+bound("bound/tan ignores the denominator's low part", [(C, "(num.lo - q * den.lo)", "(num.lo - q * (0.0 * den.lo))")], ROUNDING, "TanFastPathStaysWithinItsBound")
+ROWS = "EveryRowMeetsTheErrorBound"
+bound("kernel/cos series one term short", [(C, "(1.0 / 24.0 + z * (-1.0 / 720.0))", "(1.0 / 24.0 + z * (-0.0 / 720.0))")], KERNEL, ROWS)
+bound("kernel/sin series one term short", [(C, "(1.0 / 120.0 + z * (-1.0 / 5040.0))", "(1.0 / 120.0 + z * (-0.0 / 5040.0))")], KERNEL, ROWS)
+bound("kernel/1/24 wrong in its 24th bit", [(C, "(1.0 / 24.0 + z", "(1.0 / 24.000001 + z")], KERNEL, ROWS)
+bound("kernel/low part of the product dropped", [(C, "((s.lo + t.lo)", "((s.lo + 0.0 * t.lo)")], KERNEL, ROWS)
+bound("kernel/row index not masked", [(C, "[gmath_bits(t) & (GMATH_TRIG_ROWS - 1)]", "[gmath_bits(t) & (4 * GMATH_TRIG_ROWS - 1)]")], KERNEL, "TheRowIndexIsInRangeForEveryReducedArgument")
+ROW = "TableRowsMatchAnIndependentSeries"
+bound("table/row 5 sin_lo zeroed", [row_patch(5, "sin_lo", "zero")], KERNEL, ROW)
+bound("table/row 150 cos_lo zeroed", [row_patch(150, "cos_lo", "zero")], KERNEL, ROW)
+bound("table/row 240 cos_hi up one ulp (unreachable)", [row_patch(240, "cos_hi", "up")], KERNEL, ROW)
+
+# The reductions of the fast path: the parts of pi/2, the steps and the floors.
+EVERY = "EveryBinadeAgreesAndIsTaken"
+NEAR = "NearMultiplesOfPiOver2Agree"
+FLOOR = "DeclinesUnderTheFloorAndTheExactReductionTakesOver"
+bound("fast/P1 wrong in its last bit", [(T, "#define GMATH_CW_P1 0x1.921fb54400000p+0", "#define GMATH_CW_P1 0x1.921fb54480000p+0")], REDUCE, EVERY)
+bound("fast/P2 wrong in its last bit", [(T, "#define GMATH_CW_P2 0x1.0b4611a600000p-34", "#define GMATH_CW_P2 0x1.0b4611a640000p-34")], REDUCE, EVERY)
+bound("fast/P3 wrong in its 8th hex digit", [(T, "#define GMATH_CW_P3 0x1.3198a2e000000p-69", "#define GMATH_CW_P3 0x1.3198a2f000000p-69")], REDUCE, NEAR)
+bound("fast/P4 dropped", [(T, "#define GMATH_CW_P4 0x1.b839a252049c1p-104", "#define GMATH_CW_P4 0x0p+0")], REDUCE, FLOOR)
+bound("fast/tail t4 dropped from lo", [(C, "double lo = (a.lo + b.lo) - nd * GMATH_CW_P4;", "double lo = a.lo + b.lo;")], REDUCE, FLOOR)
+bound("fast/floor 2^-62", [(C, "#define GMATH_CW_MIN_R 0x1p-55", "#define GMATH_CW_MIN_R 0x1p-62")], REDUCE, FLOOR)
+WIDE = "WideEveryBinadeAgreesAndIsTaken"
+WORST = "WideWorstCasesAboveTheFloorAgree"
+bound("wide/Q1 wrong in its last bit", [(T, "#define GMATH_CW2_Q1 0x1.921fb40000000p+0", "#define GMATH_CW2_Q1 0x1.921fb00000000p+0")], REDUCE, WIDE)
+bound("wide/Q2 wrong in its last bit", [(T, "#define GMATH_CW2_Q2 0x1.4442d00000000p-24", "#define GMATH_CW2_Q2 0x1.4442c00000000p-24")], REDUCE, WIDE)
+bound("wide/Q3 wrong in its last bit", [(T, "#define GMATH_CW2_Q3 0x1.8469880000000p-48", "#define GMATH_CW2_Q3 0x1.8469800000000p-48")], REDUCE, WIDE)
+bound("wide/Q4 wrong in its last bit", [(T, "#define GMATH_CW2_Q4 0x1.8cc5180000000p-72", "#define GMATH_CW2_Q4 0x1.8cc5100000000p-72")], REDUCE, WORST)
+bound("wide/Q5 dropped", [(T, "#define GMATH_CW2_Q5 -0x1.fc8f8c0000000p-97", "#define GMATH_CW2_Q5 0x0p+0")], REDUCE, WORST)
+bound("wide/Q6 dropped", [(C, "(c.lo - nd * GMATH_CW2_Q6)", "c.lo")], REDUCE, WORST)
+bound("wide/step Q2 dropped", [(C, "double s2 = d - nd * GMATH_CW2_Q2;", "double s2 = d;")], REDUCE, WIDE)
+bound("wide/tail e dropped from lo", [(C, "double lo = (a.lo + b.lo) + (c.lo - nd * GMATH_CW2_Q6);", "double lo = 0.0;")], REDUCE, WIDE)
+EXACT = "TheExactReductionMeetsItsBound"
+bound("exact/window one word short", [(C, "#define GMATH_TRIG_WINDOW 8", "#define GMATH_TRIG_WINDOW 7")], REDUCE, EXACT)
+bound("exact/low half of the fraction dropped", [(C, "(hi * GMATH_PIO2_LO + lo * GMATH_PIO2_HI)", "(hi * GMATH_PIO2_LO)")], REDUCE, EXACT)
+
+# The slow path: series, window, coefficients and constants.
+ADD = "SlowPathMeetsItsBoundByTheAdditionTheorem"
+PI = "SlowPathMeetsItsBoundNextToMultiplesOfPi"
+bound("slow/series six terms short", [(C, "for (unsigned i = 28; i > 0; --i)", "for (unsigned i = 22; i > 0; --i)")], ROUNDING, ADD)
+bound("slow/window five words short", [(C, "#define GMATH_TRIG_WINDOW_MP 14", "#define GMATH_TRIG_WINDOW_MP 9")], ROUNDING, PI)
+bound("slow/quadrant of a negative argument", [(C, "    n = -n & 3;", "    n = n & 3;")], ROUNDING, ADD)
+bound("slow/quadrant not counted for the cosine", [(C, "int n = gmath_trig_reduce_mp(x, &r) + shift;", "int n = (gmath_trig_reduce_mp(x, &r) & 1) + shift;")], ROUNDING, ADD)
+WORD = "EveryWordOfTwoOverPiIsRight"
+bound("slow/last word of 2/pi rounded up", [(T, "0x14a06840u", "0x14a06841u")], ROUNDING, WORD)
+bound("slow/a word deep in 2/pi wrong", [(T, "0x8a5292eau", "0x8a5292ebu")], ROUNDING, WORD)
+bound("slow/pi/2 wrong in its last bit", [(N, "0x3b139b22u, 0x020bbea6u", "0x3b139b23u, 0x020bbea6u")], ROUNDING, "ThePiConstantsAreRight")
+bound("slow/pi/2 wrong in its 200th bit, addition theorem", [(N, "0x3b139b22u, 0x020bbea6u", "0x3b139b22u, 0x030bbea6u")], ROUNDING, ADD)
+bound("slow/test always satisfied", [(D, "return low == high;", "return low == high || e > 0;")], ROUNDING, "NearMidpointsTakeTheSlowPath")
+
+if ONLY:
+    plants = [p for p in plants if re.search(ONLY, p[0])]
+    print("  PLANT_ONLY: %d plants" % len(plants))
+else:
+    for source in (KERNEL, REDUCE, ROUNDING):
+        d = bound_variant("control-" + source, [], source)
+        if d is not None:
+            rc, failed, out = run_bound_test(d)
+            if rc != 0:
+                fail("control: %s fails on the unplanted copy:\n%s" % (source, out[-1500:]))
+            else:
+                print("  ok   control: the unplanted copy passes %s" % source)
+    # A result one unit off, for one row of the table, moves the committed hash.
+    plants.append(("hash", expect_hash_fails, ("hash/row 100 sin_hi up one ulp", [row_patch(100, "sin_hi", "up")])))
+with ThreadPoolExecutor(max_workers=JOBS) as pool:
+    for f in [pool.submit(fn, *args) for _, fn, args in plants]:
+        f.result()
 
 # Corpus-class defects: the oracle's data is wrong or missing.
 def corpus_variant(name, edit):
@@ -415,13 +411,13 @@ def expect_corpus_refused(name, edit):
     elif ORACLE_TEST not in failed:
         fail("corpus/%s: testTrig failed (%s) but not the oracle test" % (name, failed))
     else:
-        print("  ok   %-34s refused by %s" % ("corpus/" + name, ORACLE_TEST))
+        print("  ok   %-52s refused by %s" % ("corpus/" + name, ORACLE_TEST))
 
 def wrong_answer(d):
     lines = (d / "sin.corpus").read_text().split("\n")
     i = next(k for k, l in enumerate(lines) if not l.startswith("#") and l.strip() and k > 600)
     f = lines[i].split()
-    f[1] = "%016x" % (int(f[1], 16) + 3)
+    f[1] = "%016x" % (int(f[1], 16) + 1)
     lines[i] = " ".join(f)
     (d / "sin.corpus").write_text("\n".join(lines))
 
@@ -435,7 +431,7 @@ def missing_file(d):
 def empty_file(d):
     (d / "sin.corpus").write_text("# nothing\n")
 
-if ctl is not None:
+if ctl is not None and not ONLY:
     # The control for these: the unplanted corpus, copied, passes.
     d = corpus_variant("corpus-control", lambda d: None)
     rc, failed, out = run_test(ctl, d)
@@ -443,7 +439,7 @@ if ctl is not None:
         fail("corpus control: a copy of the committed corpus fails testTrig:\n%s" % out[-1500:])
     else:
         print("  ok   control: a copy of the committed corpus passes testTrig")
-    expect_corpus_refused("one wrong answer (3 ulp)", wrong_answer)
+    expect_corpus_refused("one wrong answer (1 ulp)", wrong_answer)
     expect_corpus_refused("truncated file", short_file)
     expect_corpus_refused("missing file", missing_file)
     expect_corpus_refused("empty file", empty_file)
@@ -466,7 +462,7 @@ if ctl is not None:
         if rc == 0:
             fail("hash file/%s: the gate passed" % label)
         else:
-            print("  ok   %-34s refused by check-corpus-hash" % ("hash file/" + label))
+            print("  ok   %-52s refused by check-corpus-hash" % ("hash file/" + label))
 
 # The skip rule of the fresh-sample check: with no container engine it skips
 # loudly (exit 3), and GHOTI_ORACLE_REQUIRED=1 makes the same situation a
@@ -483,7 +479,7 @@ for required, want_rc, label in (("", 3, "skips loudly without the engine"),
     if r.returncode != want_rc or ("SKIPPED" not in r.stderr if want_rc == 3 else "UNAVAILABLE" not in r.stderr):
         fail("oracle fresh sample %s: exit %d (want %d): %s" % (label, r.returncode, want_rc, r.stderr.strip()))
     else:
-        print("  ok   %-34s oracle.py fresh %s" % ("oracle/" + ("required" if required else "optional"), label))
+        print("  ok   %-52s oracle.py fresh %s" % ("oracle/" + ("required" if required else "optional"), label))
 
 if failures:
     print("check-planted: %d failure(s)" % len(failures), file=sys.stderr)

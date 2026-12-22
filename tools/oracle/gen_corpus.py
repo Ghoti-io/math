@@ -51,15 +51,21 @@ The inputs, by category (the same inputs for all three functions):
             k goes past the 2^20 limit to 32 times it, so that a limit set
             too high is seen.  Appended after every category above, so the
             earlier entries of a given seed are the same as before it existed.
-  kernel    the table-driven kernel (src/elementary/trig.c, kernel_front): for
-            every table row a reduced argument can reach (a = 2^e (1 + s/64) up
-            to pi/4, 229 rows) the double a itself, the double just below the
-            next row, and two random points between, as an unreduced argument
-            (the even quadrants) and the same reduced argument made odd by
-            adding pi/2 (cos for sin, cot for tan); the neighbours of 2^-4,
-            where the table starts and the direct polynomial ends; the direct
-            path's odd quadrant (cot of a small remainder) at every binade;
-            and the KERNEL_WITNESSES below.  Appended last, as above.
+  kernel    reduced arguments over a logarithmic grid: for a = 2^e (1 + s/64)
+            from 2^-4 up to pi/4 (229 of them) the double a itself, the double
+            just below the next one, and two random points between, as an
+            unreduced argument (the even quadrants) and the same reduced
+            argument made odd by adding pi/2 (cos for sin, cot for tan); the
+            neighbours of 2^-4; the odd quadrant with a small remainder (cot) at
+            every binade; and the TAIL_WITNESSES below.  Appended last, as above.
+  hard      what the correct rounding has to get right (appended last, as above):
+            PUBLISHED_HARD, the hardest arguments of the exhaustive searches,
+            of either sign and all of them inputs of all three functions; the arguments below 2^-20
+            whose value lies next to the midpoint of two doubles, where x^3/6,
+            x^3/3 or x^2/2 is an odd number of half units; the edges of
+            the table's rows (src/elementary/trig.c, gmath_trig_front: the odd
+            multiples of 1/512) and its grid points k/256, in both kinds of
+            quadrant; and random arguments between 2^900 and 2^1024.
 """
 
 import argparse
@@ -277,17 +283,10 @@ def cw2_inputs(rng, PI, add, n_k, inv):
             add(t - j * u)
 
 
-# Inputs on which a one-ulp change of a polynomial tail coefficient of the
-# kernel (S1, C1 and T1 in trig_kernel_table.h, in either direction) changes
-# the result of sin, cos or tan respectively.  Such a change moves the value by
-# about 2^-75 of the result, so a random input shows it with probability about
-# 2^-22; these were found by searching 8e7 random arguments in [0, 2^-4]
-# against the committed kernel (story 3a, scratch search; the corpus does not
-# depend on the kernel, only on these bit patterns).  They are in the corpus so
-# that the committed hash sees such a change: check-planted plants each one.
-# Coefficients S2, S3, C2, C3 and T2 .. T6 move a result with probability below
-# 2^-36 and have no witness; tools/check-planted.py says so.
-KERNEL_WITNESSES = (
+# Inputs on which a relative error of 2^-75 changed the result of the kernel this
+# library had before its functions were correctly rounded (S1, C1 and T1 were
+# coefficients of its polynomials).  Kept because entries are not removed.
+TAIL_WITNESSES = (
     0x3fa8177328d74efc,  # S1 down one ulp
     0x3fa173f1421eb6d9,  # S1 down one ulp
     0x3fad6a7f3b6c56e2,  # S1 down one ulp
@@ -346,8 +345,89 @@ def kernel_inputs(rng, PI, add):
             add(float(half_pi + Fraction(h)))
             add(float(half_pi - Fraction(h)))
             add(float(3 * half_pi + Fraction(h)))
-    for w in KERNEL_WITNESSES:
+    for w in TAIL_WITNESSES:
         add(double_of(w))
+
+
+# The hardest arguments to round, from the published exhaustive searches:
+# Lefevre and Muller, "Worst cases for correct rounding of the elementary functions
+# in double precision" (2001), tables 8 (sin), 10 (cos) and 12 (tan), and Lefevre,
+# Ly and Zimmermann, "Computing hard-to-round cases of sin, cos, tan in double
+# precision" (ARITH 2026), tables V, VI and VIII and the arguments its text names.
+# Most are hard for a directed rounding, so next to a double, not to a midpoint.
+PUBLISHED_HARD = (
+    # sin, 2^-24 .. 2.57
+    "0x1.e0000000001c2p-20",
+    "0x1.598bae9e632f6p-7",
+    "0x1.fe767739d0f6dp-2",
+    "0x1.921fb54442d18p+0",
+    "0x1.6756745770a51p+1",
+    # cos, 2^-25 .. 1.57
+    "0x1.8000000000009p-23",
+    "0x1.8000000000024p-22",
+    "0x1.2000000000f30p-18",
+    "0x1.06b505550e6b2p-9",
+    "0x1.97ccd3d2c438fp-6",
+    "0x1.6b8a6273d7c21p+0",
+    # tan, 2^-25 .. 1.107
+    "0x1.dffffffffff1fp-22",
+    "0x1.67fffffffa114p-18",
+    "0x1.50486b2f87014p-5",
+    "0x1.46ac372243536p-1",
+    # sin above 2^10
+    "0x1.e009c53148be1p+991", "0x1.cfe482285f8edp+860", "0x1.6ac5b262ca1ffp+849",
+    "0x1.db41f3cb71d7bp+680", "0x1.4c96c11134d36p+577", "0x1.e7e44a78ac18cp+197",
+    "0x1.230280c47f5c1p+136", "0x1.504cac51f1eafp+131", "0x1.b951f1572eba5p+23",
+    # cos above 2^10
+    "0x1.5afb7107105d9p+1006", "0x1.e009c53148be1p+992", "0x1.b7fe89bf86037p+917",
+    "0x1.6ac5b262ca1ffp+852", "0x1.6ac5b262ca1ffp+851", "0x1.6ac5b262ca1ffp+850",
+    "0x1.1fa76750679fcp+285", "0x1.504cac51f1eafp+132", "0x1.b951f1572eba5p+24",
+    # tan above 2^4
+    "0x1.20e3e80d2b617p+990", "0x1.94bb90326441ap+953", "0x1.52042b55571c6p+952",
+    "0x1.fe6e530194af6p+681", "0x1.8b4c4b528e351p+578", "0x1.57237795e9208p+324",
+    # named in the text (43 and 44 identical bits), in the ranges between
+    "0x1.4f1d73be27a31p+1", "0x1.821adbddf43c8p+1", "0x1.2d58d2e060d7dp+3",
+    "0x1.f671de534c343p+4",
+)
+
+
+def small_crossings(rng, n):
+    """Doubles x next to where |f(x) - x| (or 1 - cos x) is an odd number of half
+    units, over the binades 2^-27 .. 2^-20."""
+    out = []
+    for e in range(-27, -20):
+        lo = Fraction(2) ** e
+        # (power, coefficient, exponent of the unit's half); the sine is just below
+        # x, the tangent just above it, the cosine just below 1.
+        for power, c, half in ((3, Fraction(1, 6), e - 53), (3, Fraction(1, 3), e - 53), (2, Fraction(1, 2), -54)):
+            first = c * lo ** power / Fraction(2) ** half
+            last = first * 2 ** power
+            odd = [j for j in range(int(first) | 1, int(last) + 1, 2) if j >= first] if last < 4000 else []
+            if not odd:
+                odd = [rng.randrange(int(first), int(last)) | 1 for _ in range(n)] if last >= 4000 else []
+            for j in rng.sample(odd, min(n, len(odd))):
+                a = j * Fraction(2) ** half / c
+                with gmpy2.context(precision=200):
+                    x = float(gmpy2.root(gmpy2.mpq(a.numerator, a.denominator) + gmpy2.mpfr(0), power))
+                for d in (math.nextafter(x, 0), x, math.nextafter(x, 1)):
+                    out.append(d)
+    return out
+
+
+def hard_inputs(rng, PI, add, n):
+    for text in PUBLISHED_HARD:
+        add(float.fromhex(text))
+        add(-float.fromhex(text))
+    for d in small_crossings(rng, n):
+        add(d)
+    half_pi = PI / 2
+    for k in range(202):
+        for h in ((2 * k + 1) / 512, math.nextafter((2 * k + 1) / 512, 0), math.nextafter((2 * k + 1) / 512, 1), k / 256):
+            if 0 < h < 0.7853981633974483:
+                add(h)
+                add(float(half_pi + Fraction(h)))
+    for _ in range(40 * n):
+        add((1 if rng.getrandbits(1) else -1) * math.ldexp(1.0 + rng.getrandbits(52) / (1 << 52), rng.randrange(900, 1024)))
 
 
 def gen_inputs(rng, n_uniform, n_small, n_bits, n_kpi2_small, n_kpi2_big, cf_step, n_cw_k):
@@ -425,6 +505,8 @@ def gen_inputs(rng, n_uniform, n_small, n_bits, n_kpi2_small, n_kpi2_big, cf_ste
     kernel_inputs(rng, PI, add)
     # the wide fast reduction's edges, after everything else for the same reason
     cw2_inputs(rng, PI, add, n_cw_k, inv)
+    # what correct rounding makes hard, after that
+    hard_inputs(rng, PI, add, n_cw_k // 4)
     return inputs
 
 

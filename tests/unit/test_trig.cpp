@@ -29,37 +29,8 @@
 
 namespace {
 
-// The contract is 1 ulp (kContract).  The other bounds are what the kernel
-// measures plus a margin, so that a table entry or coefficient that is wrong
-// by more than rounding, which is worse than that without being worse than 1,
-// still shows.  (One that is wrong by a unit in the last place of a tail
-// coefficient moves no result of the corpus by more than a rounding and is
-// caught by the committed hash and the table-row test instead; see
-// tools/check-planted.py.)
-//
-// The kernel (a table of sin, cos, tan and cot of the leading six bits of the
-// reduced argument and a short correction in double; trig.c) rounds its
-// correction, so its results are no longer within 0.50x ulp.  tan, with about
-// five roundings in the correction and a division, is the worst.  Measured, in
-// ulp of the exact value (story 3a, 2026-10-17):
-//
-//                                       sin      cos      tan
-//   committed corpus (17,580 each)      0.5053   0.5111   0.5254
-//   four oracle samples of 120,000 each, uniform +-pi/4, log-uniform
-//   2^-28 .. pi/4 and log-uniform 0.8 .. 2^20
-//                                       0.5151   0.5154   0.5364
-//   six `oracle.py fresh` samples (27,539 entries per function in all)
-//                                       0.5051   0.5073   0.5155
-//   4.6e8 random arguments, against the previous double-double kernel
-//   (accurate to about 2^-64)           0.5234   0.5234   0.5640
-//
-// kTight is held on the committed corpus, 0.01 above its measured worst case.
-// A sample drawn today may hold a new worst case a little above the old ones,
-// so it is held to kTightFresh, 0.01 above the worst of everything above (the
-// random arguments).  All of these are far below the contract.
-constexpr double kContract = 1.0;
-constexpr double kTight[3] = {0.5150, 0.5210, 0.5350};       // sin, cos, tan
-constexpr double kTightFresh[3] = {0.5350, 0.5350, 0.5750};  // sin, cos, tan
+// The contract is the correctly rounded result, so an entry is matched bit for bit.
+// Every error is then at most 0.5 ulp, which is printed as a check of the entry.
 
 struct Entry {
   uint64_t x;
@@ -141,7 +112,7 @@ struct Stats {
   size_t entries = 0;
   double max_err = 0;
   uint64_t max_x = 0;
-  size_t over = 0;
+  size_t wrong = 0;
 };
 
 Stats Check(const char * name, Fn f, const std::vector<Entry> & corpus) {
@@ -154,12 +125,10 @@ Stats Check(const char * name, Fn f, const std::vector<Entry> & corpus) {
       s.max_err = err;
       s.max_x = e.x;
     }
-    if (err > kContract) {
-      if (++s.over <= 5) {
+    if (std::isnan(DoubleOf(e.r)) ? !std::isnan(y) : BitsOf(y) != e.r) {
+      if (++s.wrong <= 5) {
         ADD_FAILURE() << name << "(" << std::hexfloat << DoubleOf(e.x) << ") = " << y
-                      << " is " << std::defaultfloat << err
-                      << " ulp from the exact value; the correctly rounded result is "
-                      << std::hexfloat << DoubleOf(e.r);
+                      << ", not the correctly rounded " << DoubleOf(e.r);
       }
     }
   }
@@ -194,21 +163,19 @@ bool CommittedHash(const char * name, unsigned long long * hash, unsigned long l
 
 }  // namespace
 
-TEST(Trig, CorpusIsWithinOneUlp) {
+TEST(Trig, CorpusIsCorrectlyRounded) {
   bool committed;
   std::string dir = CorpusDir(&committed);
   const struct {
     const char * name;
     Fn f;
   } fns[] = {{"sin", gmath_sin}, {"cos", gmath_cos}, {"tan", gmath_tan}};
-  int fi = -1;
   for (const auto & fn : fns) {
-    fi++;
     std::vector<Entry> corpus = Load(dir, fn.name);
     ASSERT_GE(corpus.size(), MinEntries()) << dir << "/" << fn.name << ".corpus is missing or short";
     Stats s = Check(fn.name, fn.f, corpus);
-    EXPECT_EQ(s.over, 0u) << fn.name;
-    EXPECT_LE(s.max_err, committed ? kTight[fi] : kTightFresh[fi]) << fn.name << " is within the contract but no longer as accurate as it was";
+    EXPECT_EQ(s.wrong, 0u) << fn.name;
+    EXPECT_LE(s.max_err, 0.5) << fn.name;
     if (committed) {
       uint64_t hash = GMATH_FNV_BASIS;
       for (const Entry & e : corpus) {
@@ -277,6 +244,30 @@ TEST(Trig, InfinityRaisesInvalid) {
   }
 }
 
+TEST(Trig, FlagsNextToZeroAreThoseOfTheRounding) {
+  const int all = FE_INEXACT | FE_UNDERFLOW | FE_OVERFLOW | FE_INVALID | FE_DIVBYZERO;
+  auto flags = [&](Fn f, double x) {
+    volatile double arg = x;
+    std::feclearexcept(FE_ALL_EXCEPT);
+    volatile double y = f(arg);
+    (void)y;
+    return std::fetestexcept(all);
+  };
+  for (Fn f : {gmath_sin, gmath_cos, gmath_tan}) {
+    EXPECT_EQ(flags(f, 0.0), 0);
+    EXPECT_EQ(flags(f, -0.0), 0);
+    for (double x : {0x1p-1022, 0x1p-500, 0x1p-28, 0x1p-27, 0.5, 100.0, 1e300}) {
+      EXPECT_EQ(flags(f, x), FE_INEXACT) << std::hexfloat << x;
+      EXPECT_EQ(flags(f, -x), FE_INEXACT) << std::hexfloat << x;
+    }
+  }
+  for (double x : {0x1p-1074, -0x1p-1060, 0x0.fffffffffffffp-1022}) {
+    EXPECT_EQ(flags(gmath_sin, x), FE_INEXACT | FE_UNDERFLOW) << std::hexfloat << x;
+    EXPECT_EQ(flags(gmath_tan, x), FE_INEXACT | FE_UNDERFLOW) << std::hexfloat << x;
+    EXPECT_EQ(flags(gmath_cos, x), FE_INEXACT) << std::hexfloat << x;
+  }
+}
+
 TEST(Trig, SymmetryIsExact) {
   // sin and tan are odd and cos is even, bit for bit, over a deterministic
   // sweep that reaches every exponent.
@@ -297,8 +288,8 @@ TEST(Trig, KnownHardCases) {
   // The double whose reduction is hardest (Muller, Elementary Functions): its
   // cosine is about -4.68716592425462761e-19, which only an exact reduction gets.
   double x = std::ldexp(6381956970095103.0, 797);
-  EXPECT_NEAR(gmath_cos(x) / -4.68716592425462761e-19, 1.0, 1e-15);
-  EXPECT_NEAR(gmath_sin(x), 1.0, 1e-15);
+  EXPECT_EQ(gmath_cos(x), -4.68716592425462761e-19);
+  EXPECT_EQ(gmath_sin(x), 1.0);
   // The two doubles either side of pi/4 reduce on different sides of the cut.
   EXPECT_NEAR(gmath_tan(0x1.921fb54442d18p-1), 1.0, 2e-16);
   EXPECT_GT(gmath_tan(std::nextafter(0x1.921fb54442d18p-1, 2.0)), 1.0);

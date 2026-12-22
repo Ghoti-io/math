@@ -146,7 +146,8 @@ def main():
         except RuntimeError as error:
             if 'ignored requested reference directory' not in str(error):raise
         else:raise RuntimeError('ignored directory escaped actual path check')
-    # The Double functions live in exp_log.c and the Float ones in log1p_expm1.c.
+    # The Double functions live in exp_log.c, with what they share with others in
+    # cr_driver.h, and the Float ones in log1p_expm1.c.
     # Numerical defects of the Double paths are planted by check-planted-elem.py.
     double_log='double gmath_log1p(double x) {';double_exp='double gmath_expm1(double x) {'
     single='static float plus_float(float x,int exponential) {'
@@ -155,8 +156,6 @@ def main():
       'double-errno':(double_log,double_log+' errno=0;'),
       'double-mode':(double_exp,double_exp+' (void)fesetround(FE_UPWARD);'),
       'double-incoming':(double_log,double_log+' (void)feclearexcept(FE_ALL_EXCEPT);'),
-      'double-tiny-inexact':('volatile double t = one + 0x1p-54;','volatile double t = one + 0.0;'),
-      'double-tiny-underflow':('    (void)gmath_underflow(0);\n  }\n  else {','    (void)0;\n  }\n  else {'),
       'double-tiny-cutoff':('#define GMATH_CR_TINY 0x1p-54','#define GMATH_CR_TINY 0x1p-52'),
       'double-saturation':('#define GMATH_CR_EXPM1_LARGE 40.0','#define GMATH_CR_EXPM1_LARGE 30.0'),
       'double-saturation-exact':('    (void)gmath_cr_tiny(1.0); /* inexact */\n    return -1.0;','    return -1.0;'),
@@ -166,6 +165,9 @@ def main():
       'double-domain':('    return gmath_div_by_zero(GMATH_SIGN_BIT);\n  }\n  if (xb & GMATH_SIGN_BIT) {\n    return gmath_invalid();\n  }\n  return x; /* +infinity */\n}\n\ndouble gmath_log1p',
                        '    return gmath_div_by_zero(GMATH_SIGN_BIT);\n  }\n  if (xb & GMATH_SIGN_BIT) {\n    return gmath_double(GMATH_QNAN_BITS);\n  }\n  return x; /* +infinity */\n}\n\ndouble gmath_log1p'),
       'double-signaling-invalid':('    return gmath_nan_of(x);\n  }\n  if (x == -1.0) {','    return gmath_double(GMATH_QNAN_BITS);\n  }\n  if (x == -1.0) {'),
+    },'cr_driver.h':{
+      'double-tiny-inexact':('volatile double t = one + 0x1p-54;','volatile double t = one + 0.0;'),
+      'double-tiny-underflow':('    (void)gmath_underflow(0);\n  }\n  else {','    (void)0;\n  }\n  else {'),
     },'log1p_expm1.c':{
       'float-errno':(single,single+' errno=0;'),
       'float-mode':(single,single+' (void)fesetround(FE_UPWARD);'),
@@ -199,7 +201,12 @@ def main():
         for name,file,before,after in [(n,f,*change) for f,changes in mutations.items() for n,change in changes.items()]:
             source=Path('src/elementary',file).read_text()
             if source.count(before)!=1:raise RuntimeError('source defect anchor missing: '+name)
-            path.write_text('#include <errno.h>\n#include <fenv.h>\n'+source.replace(before,after))
+            # A changed header stands next to the unchanged file that includes it.
+            header=directory/'cr_driver.h';header.unlink(missing_ok=True)
+            if file==header.name:
+                header.write_text(source.replace(before,after))
+                path.write_text(Path('src/elementary/exp_log.c').read_text())
+            else:path.write_text('#include <errno.h>\n#include <fenv.h>\n'+source.replace(before,after))
             if run(cc+cflags+['-Isrc/elementary','-c',str(path),'-o',str(obj)],a.work/(name+'-compile.log')):raise RuntimeError('defect compile failed: '+name)
             if run(cxx+objects+[str(obj),os.environ['PLUS_ARCHIVE']]+link+['-o',str(exe)],a.work/(name+'-link.log')):raise RuntimeError('defect link failed: '+name)
             require_defect([str(exe)],a.work/(name+'.log'),env)

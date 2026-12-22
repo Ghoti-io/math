@@ -54,12 +54,12 @@ Every other finite nonzero input requires inexact, including other exact cubes.
 General correct rounding and directed numerical accuracy are not promised.
 
 
-`gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`, `gmath_log2`, `gmath_log10` and
-`gmath_pow` on `double` (`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest
+`gmath_sin`, `gmath_cos`, `gmath_tan`, `gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`,
+`gmath_log2`, `gmath_log10` and `gmath_pow` on `double` (`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest
 to the exact value, ties to even (`documentation/design.md` says what that rests on, and
-which step is not proven for `expm1`, `log10` and `pow`). `gmath_sin`,
-`gmath_cos`, `gmath_tan`, `gmath_atan2` and `gmath_hypot` are within 1 ulp of the
-true value (measured at most 0.57 ulp, apart from results in the subnormal range of
+which step is not proven for `expm1`, `log10` and `pow`, and for `sin`, `cos` and `tan` in a
+middle range of arguments). `gmath_atan2` and `gmath_hypot` are within 1 ulp of the
+true value (measured at most 0.56 ulp, apart from results in the subnormal range of
 `hypot`, which are rounded twice and are within 0.75). All give the same bits on every target, using
 IEEE operations in a fixed order and integer arithmetic, with the special values and exceptions
 of C99 Annex F.
@@ -82,9 +82,9 @@ tininess after rounding, as documented in `basic.h` and `documentation/design.md
 
 
 * `sin`, `cos`, `tan`: the argument is reduced exactly (Cody-Waite below 2^30 where that is
-  provably as good, Payne-Hanek otherwise), so a huge argument near a multiple of pi/2 is as
-  accurate as any other. The reduced argument is looked up in a 16 KB table (sin, cos, tan and
-  cot of its leading six bits) and corrected by a short polynomial in double.
+  provably good enough, Payne-Hanek otherwise), so a huge argument near a multiple of pi/2 is as
+  accurate as any other. An 8 KB table of sines and cosines and short Taylor series give the value
+  with a proven error bound; a rounding test and a 256-bit evaluation follow, as for `exp`.
 * `exp` and `log`: Tang's table-driven reductions in double with a proven error bound and a
   rounding test, and a 256-bit evaluation for the few arguments the test cannot decide
   (`documentation/design.md`).
@@ -231,7 +231,7 @@ the native host before copying the tree into environments without Python.
 Existing corrupt caches fail; the target does not silently replace them.
 
 
-`tests/corpus/` holds the oracle's answers for every function: 19,431 inputs each for
+`tests/corpus/` holds the oracle's answers for every function: 22,451 inputs each for
 `sin`, `cos` and `tan` and 7,798 to 15,544 for the others, with the correctly rounded
 result and the exact value's distance from it (for `sqrt`, the rounding functions and the exponent
 functions, which have one correct answer, 2,341 to 47,036 inputs and the answer itself, which the test
@@ -244,7 +244,7 @@ hash of all the results against `tests/corpus/trig.hash` (the value over all nin
 targets must print (`suite/tools/xarch/shape.sh`, `suite/tools/xwin/shape.sh`).
 When the container is present `make test` also checks a fresh sample drawn that
 day; `GHOTI_ORACLE_REQUIRED=1` makes its absence a failure instead of a printed
-SKIPPED. `make check-planted` builds the library with a coefficient perturbed, a
+SKIPPED. `make check-planted` builds the library with a constant perturbed, a
 reduction branch skipped, a table entry changed and some hundreds of other defects and requires each to fail.
 `make oracle-fit` regenerates the reduction constants and the tables and
 polynomials (`src/elementary/trig_tables.h`, `trig_kernel_table.h`, `explog_tables.h`,

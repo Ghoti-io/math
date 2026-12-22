@@ -33,6 +33,24 @@ def ln10_fixed(bits):
     return 3 * ln2_fixed(bits) + (2 * atanh >> GUARD)
 
 
+def arctan_inverse_fixed(n, bits):
+    """arctan(1/n) * 2^bits, from its Taylor series."""
+    one = 1 << bits
+    total, k = 0, 0
+    while True:
+        term = one // (n ** (2 * k + 1) * (2 * k + 1))
+        if term == 0:
+            return total
+        total += -term if k % 2 else term
+        k += 1
+
+
+def pi_half_fixed(bits):
+    """pi/2 * 2^bits, from Machin's pi/4 = 4 arctan(1/5) - arctan(1/239)."""
+    wide = bits + GUARD
+    return 2 * (4 * arctan_inverse_fixed(5, wide) - arctan_inverse_fixed(239, wide)) >> GUARD
+
+
 def inverse(value, bits):
     """2^(2 bits) / value: the reciprocal of a fixed-point value."""
     return (1 << (2 * bits)) // value
@@ -72,8 +90,12 @@ static const rmp gmath_cr_inv_ln2 = %s;
 /* 1 / ln 10 */
 static const rmp gmath_cr_inv_ln10 = %s;
 
+/* pi / 2 */
+static const rmp gmath_cr_pi_half = %s;
+
 #endif /* GHOTI_IO_GMATH_CR_CONSTANTS_H */""" % (
-        rmp(ln2, bits), rmp(inverse(ln2, bits), bits), rmp(inverse(ln10_fixed(bits), bits), bits)))
+        rmp(ln2, bits), rmp(inverse(ln2, bits), bits), rmp(inverse(ln10_fixed(bits), bits), bits),
+        rmp(pi_half_fixed(bits), bits)))
 
 
 if __name__ == "__main__":

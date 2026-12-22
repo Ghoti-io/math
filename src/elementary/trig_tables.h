@@ -30,10 +30,10 @@
 
 #include <stdint.h>
 
-/* 2/pi as a binary fraction, 32 bits per word, most significant first,
+/* 2/pi as a binary fraction, truncated, 32 bits per word, most significant first,
  * after two zero words (bits at and before the binary point), which let the
  * reduction index the table with a small negative start. */
-#define GMATH_TWO_OVER_PI_WORDS 44
+#define GMATH_TWO_OVER_PI_WORDS 46
 static const uint32_t gmath_two_over_pi[GMATH_TWO_OVER_PI_WORDS] = {
   0x00000000u, 0x00000000u,
   0xa2f9836eu, 0x4e441529u, 0xfc2757d1u, 0xf534ddc0u,
@@ -46,7 +46,7 @@ static const uint32_t gmath_two_over_pi[GMATH_TWO_OVER_PI_WORDS] = {
   0x4f463f66u, 0x9e5fea2du, 0x7527bac7u, 0xebe5f17bu,
   0x3d0739f7u, 0x8a5292eau, 0x6bfb5fb1u, 0x1f8d5d08u,
   0x56033046u, 0xfc7b6babu, 0xf0cfbc20u, 0x9af4361du,
-  0xa9e39161u, 0x5ee61b08u,
+  0xa9e39161u, 0x5ee61b08u, 0x6599855fu, 0x14a06840u,
 };
 
 /* pi/2 as a double-double: hi + lo, relative error 2^-107. */

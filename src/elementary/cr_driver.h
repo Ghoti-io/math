@@ -42,6 +42,7 @@
 
 #include <stdint.h>
 
+#include "elem_common.h"
 #include "remaining_mp.h"
 
 /*
@@ -77,6 +78,34 @@ static inline int gmath_cr_mp_test(rmp u, int error, uint64_t * bits) {
   rmp e = rm_scale(u, -error);
   *bits = rm_pack(u, 52, 1023);
   return rm_pack(rm_sub(u, e), 52, 1023) == *bits && rm_pack(rm_add(u, e), 52, 1023) == *bits;
+}
+
+/* The result of a slow path: the double nearest to u, which is within 2^-error of the
+ * exact value v, relatively.  When both ends of that interval round alike this is the
+ * rounding of v.  The functions say what is known about the other case. */
+static inline double gmath_cr_slow_result(rmp u, int error) {
+  uint64_t bits;
+  (void)gmath_cr_mp_test(u, error, &bits);
+  return gmath_double(bits);
+}
+
+/* The result of a function that is x + d, for an x next to 0 with d too small to
+ * matter: x itself.  Zero is exact; any other result is inexact, and a subnormal one
+ * underflows. */
+static inline double gmath_cr_tiny(double x) {
+  uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
+  if (ab == 0) {
+    return x;
+  }
+  if (ab < 0x0010000000000000ull) {
+    (void)gmath_underflow(0);
+  }
+  else {
+    volatile double one = 1.0;
+    volatile double t = one + 0x1p-54;
+    (void)t;
+  }
+  return x;
 }
 
 #endif /* GHOTI_IO_GMATH_CR_DRIVER_H */

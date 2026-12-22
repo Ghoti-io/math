@@ -9,104 +9,168 @@ the Makefile's header comment and in `tools/`: `check-fp-contract`,
 `check-edges`, `check-libm` and `check-no-x87`, each shown to fail on a planted
 violation by `make check-gates`.
 
-## sin, cos and tan
+## sin, cos and tan: correctly rounded
 
+`gmath_sin`, `gmath_cos` and `gmath_tan` (`src/elementary/trig.c`) return the
+double nearest to the exact value, ties to even, for every finite argument, up to
+one step that is not proven in part of the range, as said under **Termination**.
 Written from published algorithms and the oracle's results only; no library's
 source was read.
 
-**Reduction.** For `|x| > pi/4`, `x * 2/pi` is formed exactly enough by the
-Payne-Hanek method (Payne and Hanek, 1983): the integer-valued bits of `2/pi`
-beyond the window that can matter are multiples of 4 and dropped; a 256-bit
-window of the bits below is multiplied by `x`'s 53-bit significand in 32-bit
-limbs with 64-bit products. That gives the quadrant (`N mod 4`, with the
-fraction rounded to the nearest integer) and a 256-bit fraction in `[-1/2, 1/2]`,
-whose leading 106 bits times `pi/2` (a double-double) give `r = rh + rl`,
-`|r| <= pi/4`, to a relative error of about `2^-100`. The smallest fraction any
-double has is about `2^-61` (`6381956970095103 * 2^797`), so the window's
-truncation error of `2^-168` is far below one ulp of the result. Only integer
-arithmetic is used: a 128-bit type is not available on i686 and an integer to
-double conversion compiles to an x87 `fild` there, which `check-no-x87` refuses,
-so a 53-bit integer becomes a double through the bit pattern of `2^52 + k`.
-The table is indexed from the exponent of `x`, so `|x|` up to `DBL_MAX` takes
-the same code as `|x| = 1`.
+**Two paths.** Ziv's strategy, as for the exponentials below: the fast path gives
+a sum `h + l` of two doubles with a bound `E` on its error, and `gmath_cr_test`
+says whether that decides the rounding. It does not for about one argument in
+30,000 (`sin`, `cos`) or 17,000 (`tan`), and then the value is computed in 256
+bits (`remaining_mp.h`) to a relative error below `2^-240`, and rounded.
+
+**Termination.** `sin x`, `cos x` and `tan x` are transcendental for a double
+`x != 0` (Lindemann), so never a double or a midpoint: only `x = 0` is exact, and some
+precision decides every other argument. Which one, as a relative accuracy:
+
+| Function | Range of `\|x\|` | Enough | By |
+| --- | --- | --- | --- |
+| `sin` | `2^-24` to 2.57 | `2^-127` | Lefèvre and Muller's exhaustive search (2001, cited below), table 8 |
+| `cos` | `2^-25` to 1.57 | `2^-143` | the same, table 10 |
+| `tan` | `2^-25` to 1.107 | `2^-133` | the same, table 12 |
+| `sin` | from `2^10` | `2^-123` | the exhaustive search of Lefèvre, Ly and Zimmermann, "Computing hard-to-round cases of sin, cos, tan in double precision" (ARITH 2026), table V |
+| `cos` | from `2^10` | `2^-121` | the same, table VI |
+| `tan` | from `2^4` | `2^-116` | the same, table VIII |
+| all three | from `2^-27` to the first rows | `2^-108` | exact rational arithmetic, `tools/oracle/check_tiny_breakpoints.py` |
+| all three | below `2^-27` | none | the result is `x`, or 1 (**Tiny arguments**) |
+
+In those ranges the correctness of every result rests on the error bounds below and
+on those searches. What is left is `2.57 < |x| < 2^10` for `sin`, `1.57 < |x| < 2^10`
+for `cos` and `1.107 < |x| < 2^4` for `tan`. The 2026 article says that the hard
+cases are known there too, but prints no figure for that part, and we found
+none elsewhere, so it is not proven here that `2^-240` decides every argument.
+If the slow test failed there, the rounding of the approximation would be
+returned: one of the two doubles around the value, with an error of at most
+`0.5 + 2^-186` ulp. The caller is not told. If the bits of the values behave as random
+ones, the chance that even one double is such an argument is about `2^-130` for `sin` and
+`cos` and `2^-132` for `tan`.
+
+**The closest approach to a multiple of pi/2** sizes both reductions. By
+Lagrange's theorem the best `m` below `2^53` for `|m 2^q (2/pi) - k|` is a
+denominator of a convergent of `2^q (2/pi)`, so one continued fraction per
+exponent bounds every double (Kahan's method).
+`tools/oracle/check_closest_multiple.py` does it in integers for all 1013 binades
+from `2^11` up, and compares every multiple below that with the doubles around it: the closest double to a nonzero
+multiple is `6381956970095103 * 2^797`, at `2^-60.89`, a fraction `2^-61.54` of `pi/2`.
+
+**Reduction by Payne and Hanek's method** (1983). `x * 2/pi` is formed exactly
+enough: the bits of `2/pi` whose products are multiples of 4 are left out, a window
+of the bits below is multiplied by the 53-bit significand in 32-bit limbs with
+64-bit products, and what follows the window changes the product by under
+`2^(86 - 32 words)`. The quotient mod 4 and the fraction, at most 1/2 in magnitude,
+are read off. The fast path takes 8 words, an error of `2^-170` against a fraction
+of at least `2^-61.6`, and multiplies the leading 106 bits by `pi/2` as a pair:
+
+| Term, relative to `r` | Error |
+| --- | --- |
+| window | `2^-108` |
+| 106 bits of the fraction | `2^-105` |
+| `pi/2` as a pair, and the product of the low parts, left out | `2^-107`, `2^-106` |
+| four roundings among the low parts | `2^-102.8` |
+| total | below `2^-102` |
+
+Only integer arithmetic is used up to there: a 128-bit type is not available on
+i686 and an integer to double conversion compiles to an x87 `fild` there, which
+`check-no-x87` refuses, so a 53-bit integer becomes a double through the bit pattern
+of `2^52 + k`.
 
 **Fast reduction.** For `pi/4 < |x| < 2^20` the quotient is one multiplication
-(`n = round(x * 2/pi)`, taken through the `2^52 + 2^51` trick, which needs no
-integer to double conversion) and the remainder is `x - n*P1 - n*P2 - n*P3 -
-n*P4` with `pi/2 = P1 + P2 + P3 + P4`, `P1..P3` of 33 bits and `P4` a double
-(Cody and Waite, 1980). Every product with `P1..P3` is exact because `n` has at
-most 20 bits, `x - n*P1` is exact, and the sums are Knuth's TwoSum, so the
-remainder is a double-double accurate to `2^-134` absolute. That is
-`2^-79` of the remainder or better for `|r| >= 2^-55`, and the fast path hands
-anything smaller (no double below `2^20` is closer than `2^-60` to a multiple
-of `pi/2`) to Payne-Hanek, as it does a quotient the rounding put one off
-(`|r|` above the double `pi/4`). Where it answers it returns the same `n` and
-the same `rh` as Payne-Hanek and an `rl` that differs by under `2^-79 |r|`
-(measured at most `2^-87`), so the results are the same bits: the committed
-hash over the original 46,569 results did not change. `trig.c` states the
-proof, `test_trig_reduce.cpp` compares the two reductions, and `make bench`
-times them.
+(`n = round(x * 2/pi)`, taken through the `2^52 + 2^51` trick) and the remainder is
+`x - n*P1 - n*P2 - n*P3 - n*P4` with `pi/2 = P1 + P2 + P3 + P4`, `P1..P3` of 33 bits
+and `P4` a double (Cody and Waite, 1980). Every product with `P1..P3` is exact
+because `n` has at most 20 bits, `x - n*P1` is exact, and the sums are Knuth's
+TwoSum. What remains is the rounding of `n*P4` (`2^-137`), the error of `P4` times
+`n` (`2^-137.6`) and two roundings of the low part: below `2^-104 |r| + 2^-135`, so
+below `2^-79 |r|` for `|r| >= 2^-55`. The fast reduction hands anything smaller to
+Payne-Hanek, as it does a quotient the rounding put one off (`|r|` above the
+double `pi/4`).
 
 **Wide fast reduction.** For `2^20 <= |x| < 2^30` the same method with narrower
 parts, because `n` now has up to 30 bits: `pi/2 = Q1 + ... + Q5 + Q6` with
 `Q1..Q5` of 23 bits (so `n*Qk` is exact) and `Q6` a double. `x - n*Q1` and the
 next subtraction are exact (the second because its result has at most 48 bits),
-the following three sums are TwoSum, and the remainder is accurate to
-`2^-104 |r| + 2^-141` absolute, which is `2^-84 |r|` at the same `2^-55` floor.
-It returns the same `n`, `rh` and (to `2^-79 |r|`) `rl` as Payne-Hanek, so the
-hash over every result that existed before it did not change. Arguments from
-`2^30` up, and any it declines, take Payne-Hanek (about 53 ns on the build host
-against about 10 ns for the fast paths).
+the following three sums are TwoSum, and the error is below
+`2^-103 |r| + 2^-142`, which is `2^-86 |r|` at the same floor. Arguments from
+`2^30` up, and any it declines, take Payne-Hanek.
 
-**Kernel.** A table-driven kernel (Tang, 1991; Muller, Elementary Functions,
-chapters 4 and 5) for the reduced argument `h + l`, `0 <= h <= pi/4`. Write
-`h = a + b` with `a` the leading six bits of `h`'s mantissa (64 slices per
-binade for `2^-4 <= h < 1`, so 256 values of `a` and `0 <= b < a/64`). Row `k`
-of a 257-row, 64-byte-row table (16 KB, `src/elementary/trig_kernel_table.h`)
-holds `sin a` and `cos a` as double-doubles, `tan a` and `cot a` as doubles,
-and the exact residuals `d0 = sin_hi - tan_hi cos_hi` and
-`e0 = cos_hi - cot_hi sin_hi`; the last row is `a = 0`, the direct path below
-`2^-4`. Only the correction `sin(a + b + l) - sin a` is computed in double,
-from `ups ~ sin b - b` and `cosm1 ~ cos b - 1` (degree 3 minimax polynomials in
-`b^2`) and the table: it is under 1.7% of the result, so its roundings cost a
-few hundredths of an ulp and the table value and the final addition carry the
-precision. `cos` is the same formula with the table's columns exchanged, and
-`tan` is `tan a + ((cs - tan a cc) + d0) / (cos_hi + cc)` from the two
-corrections, one plain division of a quantity below 3% of the result (odd
-quadrants: `cot`, with `e0`). Below `2^-4`, `tan` is a degree 6 polynomial, and
-the cotangent of a small remainder a refined reciprocal of a double-double.
-Everything is generated by `tools/oracle/fit_kernel.py` at 220 bits and fitted by
-Lawson's weighted least squares (a published minimax method).
+**Fast path.** The reduced argument is `h + l`, `0 <= h <= pi/4`, and `h = a + b`
+with `a = k/256` the nearest multiple, so `|b| <= 2^-9` and `b` is exact. Row `k` of a table
+(8 KB, `src/elementary/trig_kernel_table.h`, from `tools/oracle/fit_kernel.py`)
+holds `sin a` and `cos a` as pairs (Tang, 1991). With `(p, q) = (sin a, cos a)`, or
+`(cos a, -sin a)` for the cosine, and `z = b^2`:
 
-This replaced a double-double kernel (`r^3/6`, `r^2/2` and `r^4/24` in
-double-double, and for `tan` a double-double quotient of the two kernels),
-which was correct to 0.50x ulp and cost 24 ns for `sin`, 21 for `cos` and 57
-for `tan` at `|x| <= pi/4` (`make bench`, Core 7 150U, GCC 16.2, one core
-pinned, loop and call overhead of about 3 ns included). The new kernel takes 8,
-9 and 11 ns there, 2.5 to 5 times faster, and 1.6 to 2.7 times faster up to
-`2^20`, where the reduction is most of the time. The price is that results are
-no longer the nearest double so often: 0.1 to 0.5% differ from the old
-kernel's, always by one ulp, and the worst measured error is 0.52 ulp for `sin`
-and `cos` and 0.57 for `tan` (`tests/unit/test_trig.cpp`). The accuracy budget is
-written in `trig.c`; it is measured, not proved. A vector kernel can be added
-later without changing any result: the table row is one cache line and the
-formulas are written lane by lane (`kernel_front`, `kernel_tails`,
-`kernel_correction`).
+    p + q b + p (cos b - 1) + q (sin b - b) + l (q - p b)
 
-**Special values.** `|x| < 2^-28` returns `x` for `sin` and `tan`, and `|x| <
-2^-27` returns 1 for `cos`, which is within the contract and is exact for
-subnormals and zeros. An infinite or NaN argument gives the quiet NaN
+`q b` is an exact pair and `p + q b` an exact sum; the two series are Taylor's, to
+`b^6` and `b^7`, so their truncation is the Lagrange remainder and no fitted
+coefficient is involved. Relative to the value, with `u = 2^-53`, in the worst row of
+the sine (`k = 1`, where `p <= 2 |v|`):
+
+| Term | Error |
+| --- | --- |
+| `p (cos b - 1)`: last sum and two products | `4 u z` |
+| `q (sin b - b)` | `1.2 u z` |
+| the sum of the two, and its sum into the low part | `2.4 u z` |
+| `l (cos b - 1)`, left out | `0.5 u z` |
+| truncation of the series | below `0.001 u z` |
+| what does not shrink with `z`: the table (`2^-106`), the low products and sums | `2^-101` |
+| the reduction | `2^-79` |
+
+With `z <= 2^-18` that is `8.1 u z + 2^-79` for the sine; the cosine has `3.6 u z`. The bound
+used is `E = 2^-49 z + 2^-78` of the value, twice that. The tangent is the quotient of
+the two sums, or minus the reciprocal of it in odd quadrants, corrected by its exact
+remainder: `12 u^2` for the division, `11.7 u z` for the sums, and at most `pi/2` times
+the reduction's error; `E = 2^-48 z + 2^-77`. The largest error found against the
+slow path is 0.15 of `E` for `sin` and `cos` and 0.08 for `tan`. The columns are
+selected by arithmetic on the quadrant, not by a branch.
+
+**Slow path.** The same Payne-Hanek product with 14 words of `2/pi`: the window
+leaves out `2^-362`, `2^-300` of the smallest fraction. `2/pi` is a generated table of
+1408 bits, all that the window takes for `DBL_MAX`; the constant `pi/2` has 256
+(`tools/oracle/gen_cr_constants.py`). The remainder is within `2^-253.4` of itself. Then
+the Taylor series of the sine or cosine, 28 terms after the first, with a
+remainder below `2^-280` for `|r| <= pi/4`: below `2^-251` with every truncation,
+and `2^-249.7` for the tangent, a quotient of the two. One tier is enough, since `2^-240`
+leaves a hundred bits beyond the hardest argument known.
+
+**Tiny arguments.** Below `2^-27`, `sin x` and `tan x` round to `x`, since
+`|x|^3/6` and `0.34 |x|^3` are below `2^-55.5 |x|` and no midpoint is nearer than
+`2^-54 |x|`; and `cos x` rounds to 1, since `x^2/2 < 2^-55` and the midpoint
+below 1 is `2^-54` away. These raise inexact, and a subnormal sine or tangent
+underflow; a zero keeps its sign and raises nothing.
+
+**Special values.** An infinite or NaN argument gives the quiet NaN
 `0x7ff8000000000000` on every target (the sign and payload of the NaN an IEEE
 operation makes differs between x86 and the others, so it is fixed), and an
-infinity raises invalid.
+infinity raises invalid. The values are those of C99 Annex F and also those of ECMA-262
+17th edition, clause 21.3, for `Math.sin`, `Math.cos` and `Math.tan`: both keep the
+sign of a zero in the sine and tangent, give 1 for the cosine of either zero and NaN for an
+infinity or a NaN. The two differ in nothing but the exceptions, which ECMAScript has no way
+to see.
 
-**Checks.** See the README. The unit test holds the committed corpus to 0.515,
-0.521 and 0.535 ulp (sin, cos, tan) as well as to the contract of 1, so that a
-wrong table entry is seen; the committed hash catches what even that cannot (one
-ulp of a polynomial's low coefficients), `test_trig_kernel.cpp` checks every row
-of the table against an independent series, and `check-planted.py` says which
-perturbations no test can see and why.
+**Cost.** `|x| <= pi/4`: 7.8 ns (`sin`), 7.6 (`cos`) and 14 (`tan`), against 4.4, 4.8
+and 6.6 for the table-driven kernel this replaced, which was not correctly rounded.
+Up to `2^30`: 15 to 18 ns, and 24 to 26 for `tan`, against 12 to 15 and 15 to 16. Beyond:
+54 to 60 ns and 75, against 68 to 70 and 74. (`make bench`, GCC 14.2, a machine that was
+not idle, the best of three runs; see **Speed**.) The slow path takes about 4
+microseconds, and 11 for `tan`.
 
+**Checks.** `testCorrect_rounding_trig` matches every MPFR corpus value bit for bit,
+through the functions and through the slow path alone, and requires the slow test to
+decide each one. The corpora hold the published hardest arguments with both signs, the
+doubles closest to a multiple of `pi/2` in every binade, and small arguments next to a
+midpoint. It holds the fast paths to half their bounds against the slow one, and the
+slow one to `2^-237` in the addition theorem over exact sums up to `2^1000`, and to
+`2^-238` of the value in `sin 2x = 2 sin x cos x`, `tan x = sin x / cos x` and
+`sin^2 x + cos^2 x = 1` next to the multiples of `pi/2`. No identity can see a wrong
+`pi`, so it checks all 1408 bits of `2/pi` and the 256 of `pi/2` against a `pi` it computes.
+`test_trig_reduce.cpp` holds each reduction to its bound against the slow one,
+`test_trig_kernel.cpp` each row of the table and of the sums to theirs, and `check-planted.py`
+shows each of these tests failing on planted defects.
 
 ## exp, expm1, the logarithms and pow: correctly rounded
 
@@ -2210,13 +2274,13 @@ multiplicatively gives relative bounds S and C. The larger of
 (1+S)/(1-C) and (1+C)/(1-S), multiplied by 1+u for division, bounds both tangent
 and reciprocal tangent. All estimates are below 1.067e-11<2^-36. The generator
 checks these inequalities with exact rational arithmetic whenever the table
-is regenerated, including the old double kernel's one-ULP reserve.
+is regenerated, including a one-ULP reserve for the double functions.
 
 A conservative rounding-cell gate takes a tentative normal float candidate,
 constructs its exact adjacent midpoints in double (including binade boundaries),
 and accepts only if the estimate is more than |estimate|*2^-34 from both.
-The bound covers the reduced estimate error plus the existing double kernel's
-one-double-ulp reserve with ample margin. Thus accepted results agree with the
+The bound covers the reduced estimate error plus a reserve of one double ulp for the
+double functions, which need half of it, with ample margin. Thus accepted results agree with the
 previous double-path float rounding in nearest mode, including any previous
 double-rounding choices. Near a midpoint or tiny phase the original double
 function and final narrowing remain the fallback. The midpoint differences
@@ -2355,12 +2419,14 @@ absolute figures move with the clock. `gmath` over libm (the story 4 specificati
 | `atan2` | 0.4 to 0.5 | 1.3 (subnormal arguments) |
 | `hypot` | 1.0 (similar magnitude), 1.05 | 1.2 (legs of independent size: the early exit is taken by chance); story 4 measured 1.15, 1.4 and 1.7 before `hypot` took the correctly rounded `gmath_sqrt` |
 
-The correctly rounded `exp`, `log` and `pow` cost more. The same program with 100
+The correctly rounded `sin`, `cos`, `tan`, `exp`, `log` and `pow` cost more. The same program with 100
 repeats, on the same processor but with GCC 14.2 and the host's glibc, on a machine
-that was not idle, two runs:
+that was not idle, two runs (three of 30 repeats for `sin`, `cos` and `tan`):
 
 | function | common ranges | worst-case range |
 |---|---|---|
+| `sin`, `cos` | 2.1 to 2.5 up to `pi/4` (8 ns against 3.1 to 3.7), 1.8 to 2.8 to 100, 1.6 to 1.9 from there to `2^20`, 0.8 to 0.9 to `2^30` | 1.1 to 1.3 (above `2^30`, 54 to 60 ns) |
+| `tan` | 3.5 up to `pi/4` (14 ns against 4), 2.3 to 100, 1.6 to `2^20`, 1.1 to `2^30` | 1.5 (above `2^30`, 75 ns) |
 | `exp` | 1.6 to 3.1 (7.3 to 8.7 ns against 2.5 to 4.9) | 1.15 (subnormal results) |
 | `log` | 3.1 to 3.5 (10 ns against 3) | 0.5 (subnormal argument) |
 | `pow` | 2.4 to 3.4 (27 to 31 ns against 9 to 11) | 1.6 (results near overflow and underflow) |

@@ -1,39 +1,58 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-only
 # Copyright (C) 2026 Corey Pennycuff
-"""How close log1p x and expm1 x come to the midpoint of two doubles, |x| <= 2^-51.
+"""How close log1p x and expm1 x, |x| <= 2^-51, sin x, |x| <= 2^-24, and cos x and
+tan x, |x| <= 2^-25, come to the midpoint of two doubles.
 
-The published worst cases of log1p cover |x| > 2^-51.  Below, both functions are
-x -+ x^2/2 + ..., so the value sits next to x, and only a few midpoints are in
-reach: this finds the closest approach by exact rational arithmetic.
+The published worst cases cover these functions above those bounds.  Below, the value
+is x (or, for cos, 1) plus a small term, and only a few midpoints are in reach: this
+finds the closest approach by exact rational arithmetic.
 
-For x = f 2^E, 1 <= f < 2, the distance from x to the value is f^2 2^(2E-1) (1 +
-O(x)), and the midpoints lie at multiples of 2^(E-54) from x (the odd half units,
-and the quarter unit below a power of two).  The value passes the multiple q at
-f^2 = q 2^(-E-53), and between two such f the distance to every multiple changes
-monotonically with f, so the closest arguments are the doubles next to a
-crossing or to an end of the binade.  The higher terms move a crossing by less
-than x/2 of itself, which is under two units of f.
+For x = f 2^E, 1 <= f < 2, the distance from x (or 1) to the value is c x^n (1 + O(x)),
+with c x^n = x^2/2 for log1p, expm1 and cos, x^3/6 for sin and x^3/3 for tan.  The
+midpoints lie at multiples of 2^(E-54) from x (the odd half units, and the quarter
+unit below a power of two), and for cos at multiples of 2^-54 from 1.  The value
+passes the multiple j at f^n = j 2^(E-54-nE) / c (j 2^(-54-nE) / c for cos), and between
+two such f the distance to every multiple changes monotonically with f, so the
+closest arguments are the doubles next to a crossing or to an end of the binade.
+The higher terms move a crossing by less than x/2 of itself (x^2 for the
+trigonometric functions), which is under two units of f.
 
-|x| < 2^-54 needs no search: x is the result (gmath_cr_tiny in exp_log.c).
+Where the script starts no search is needed below: x (or 1) is the result
+(gmath_cr_tiny in cr_driver.h, for |x| < 2^-54 and, in trig.c, |x| < 2^-27).
 
     python3 tools/oracle/check_tiny_breakpoints.py
 """
+from collections import namedtuple
 from fractions import Fraction
-from math import isqrt, log2
+from math import log2
 import struct
 import sys
 
-REQUIRED = Fraction(1, 2 ** 109)
+Function = namedtuple('Function', 'n c from_one top low limit')
+FUNCTIONS = {  # the value for low <= |x| <= top is no closer than limit, relatively
+    'log1p': Function(2, Fraction(1, 2), False, -51, -54, 109),
+    'expm1': Function(2, Fraction(1, 2), False, -51, -54, 109),
+    'sin': Function(3, Fraction(1, 6), False, -24, -27, 108),
+    'cos': Function(2, Fraction(1, 2), True, -25, -27, 108),
+    'tan': Function(3, Fraction(1, 3), False, -25, -27, 108),
+}
 
 
 def value(name, x):
     """The function to about 2^-450 of itself, from its Taylor series."""
-    total, power, factorial = Fraction(0), Fraction(1), 1
-    for n in range(1, 10):
+    if name == 'tan':
+        return value('sin', x) / value('cos', x)
+    total, power, factorial = Fraction(name == 'cos'), Fraction(1), 1
+    for n in range(1, 22):
         power *= x
         factorial *= n
-        total += power / factorial if name == 'expm1' else (power if n % 2 else -power) / n
+        if name == 'expm1':
+            total += power / factorial
+        elif name == 'log1p':
+            total += (power if n % 2 else -power) / n
+        elif n % 2 == (name == 'sin'):
+            total += (-1) ** (n // 2) * power / factorial
     return total
 
 
@@ -49,37 +68,52 @@ def distance(v):
     return min(abs(v - m) for m in midpoints) / v
 
 
-def significands(e):
+def root(a, n):
+    """floor(a^(1/n)) for an integer a >= 0."""
+    low, high = 0, 1 << (a.bit_length() // n + 1)
+    while high - low > 1:
+        middle = (low + high) // 2
+        if middle ** n <= a:
+            low = middle
+        else:
+            high = middle
+    return low
+
+
+def significands(fn, e):
     """The significands (as integers of 53 bits) next to a crossing or an end."""
     one = 1 << 52
     out = set(range(one, one + 8)) | set(range(2 * one - 8, 2 * one))
-    q = 1
-    while Fraction(q) * Fraction(2) ** (-e - 53) < 4:
-        square = Fraction(q) * Fraction(2) ** (-e - 53)
-        if square >= 1:
-            f = isqrt(int(square * one * one))
+    step = Fraction(2) ** ((0 if fn.from_one else e) - 54 - fn.n * e) / fn.c
+    j = 1
+    while j * step < 2 ** fn.n:
+        if j * step >= 1:
+            f = root(int(j * step * one ** fn.n), fn.n)
             out |= set(range(f - 8, f + 10))
-        q += 1
+        j += 1
     return sorted(m for m in out if one <= m < 2 * one)
 
 
 def main():
     failed = False
-    for name in ('log1p', 'expm1'):
+    for name, fn in FUNCTIONS.items():
         found = []
-        for e in (-54, -53, -52, -51):
-            for m in significands(e) if e < -51 else [1 << 52]:
-                for sign in (1, -1):
+        for e in range(fn.low, fn.top + 1):
+            for m in significands(fn, e) if e < fn.top else [1 << 52]:
+                for sign in (1, -1) if name in ('log1p', 'expm1') else (1,):
                     x = sign * Fraction(m, 1 << 52) * Fraction(2) ** e
                     found.append((distance(value(name, x)), x))
         found.sort()
-        print('%s: closest to a midpoint for |x| <= 2^-51:' % name)
+        print('%s: closest to a midpoint for 2^%d <= |x| <= 2^%d:' % (name, fn.low, fn.top))
         for d, x in found[:4]:
             print('  %s  %-28s 2^%.2f of the value' % (struct.pack('>d', float(x)).hex(), float(x).hex(), log2(d)))
-        failed |= found[0][0] < REQUIRED
+        if found[0][0] < Fraction(1, 2 ** fn.limit):
+            print('check_tiny_breakpoints: FAIL: an argument of %s is closer than 2^-%d' % (name, fn.limit))
+            failed = True
     if failed:
-        sys.exit('check_tiny_breakpoints: FAIL: an argument is closer than 2^-109')
-    print('check_tiny_breakpoints: a relative accuracy of 2^-109 decides every one')
+        sys.exit(1)
+    print('check_tiny_breakpoints: a relative accuracy of 2^-109 decides every one of log1p and expm1, '
+          'and 2^-108 of sin, cos and tan')
 
 
 if __name__ == '__main__':

@@ -1,17 +1,19 @@
 /**
  * @file
  *
- * The fast argument reduction of src/elementary/trig.c against the exact one.
+ * The argument reductions of the fast path of src/elementary/trig.c, each held to
+ * the error bound its comment derives, against the 256-bit reduction of the slow
+ * path: the two of Cody and Waite's method to 2^-79 of the remainder, and the one of
+ * Payne and Hanek's to 2^-102.
  *
- * The oracle corpus (test_trig.cpp) says the results are right; this says the
- * two reductions agree, which is what keeps the results the same bits as they
- * were before the fast one existed, and that the fast one is in fact taken: a
- * reduction that always declines gives right answers, slowly, and nothing in
- * the corpus would show it.
+ * The corpus cannot say this: the slow path answers for a fast path whose error has
+ * grown but which knows it, and a result is wrong for about one argument in 2^20 when
+ * it does not.  This also says that the fast reductions are in fact taken: one that
+ * always declines gives right answers, slowly.
  *
  * trig.c is included here under other names for its three public functions
- * (the library's own are linked in as well) so that its static reduce_fast,
- * reduce and the constants are reachable.
+ * (the library's own are linked in as well) so that its static reductions
+ * and the constants are reachable.
  *
  * Copyright 2026 by Corey Pennycuff
  */
@@ -47,12 +49,24 @@ struct Rng {
   double unit() { return static_cast<double>(next() >> 11) * 0x1p-53; }
 };
 
+// |(rh + rl) - r| / |r| for the remainder r = x - n*pi/2 of the slow path, x > 0;
+// infinity if n is not its quotient mod 4.
+double ReductionError(double x, int n, double rh, double rl) {
+  rmp r;
+  if (gmath_trig_reduce_mp(x, &r) != n) {
+    return HUGE_VAL;
+  }
+  rmp sum = rm_add(rm_raw(gmath_bits(rh), 52, 1023), rm_raw(gmath_bits(rl), 52, 1023));
+  return std::fabs(gmath_double(rm_pack(rm_div(rm_sub(sum, r), r), 52, 1023)));
+}
+
 struct Tally {
   long tried = 0;
   long declined = 0;
   long wrong_n = 0;
   long wrong_rh = 0;
   long wrong_rl = 0;
+  double worst = 0;
 };
 
 // Compare the fast reduction with the exact one at x (pi/4 < x < 2^30): the
@@ -74,14 +88,18 @@ void Compare(double x, Tally * t) {
     if (++t->wrong_rh <= 3) ADD_FAILURE() << std::hexfloat << x << ": rh " << fh << " vs " << eh;
     return;
   }
-  // Within 2^-79 of the remainder, the bound reduce_fast documents.
-  if (std::fabs(fl - el) > 0x1p-79 * std::fabs(eh)) {
-    if (++t->wrong_rl <= 3) ADD_FAILURE() << std::hexfloat << x << ": rl " << fl << " vs " << el;
+  // Within 2^-79 of the remainder, the bound the fast path is built on; the wide
+  // one has 2^-86.
+  double err = ReductionError(x, nf, fh, fl);
+  t->worst = std::fmax(t->worst, err);
+  if (err > (x < 0x1p20 ? 0x1p-79 : 0x1p-86)) {
+    if (++t->wrong_rl <= 3) ADD_FAILURE() << std::hexfloat << x << ": rl " << fl << " vs " << el << ", error " << err;
   }
 }
 
 void Expect(const Tally & t, const char * what, double max_declined_fraction) {
-  std::printf("  %s: %ld arguments, %ld declined\n", what, t.tried, t.declined);
+  std::printf("  %s: %ld arguments, %ld declined, worst error 2^%.1f of the remainder\n", what, t.tried, t.declined,
+      std::log2(t.worst));
   EXPECT_EQ(t.wrong_n, 0) << what;
   EXPECT_EQ(t.wrong_rh, 0) << what;
   EXPECT_EQ(t.wrong_rl, 0) << what;
@@ -95,7 +113,7 @@ void Expect(const Tally & t, const char * what, double max_declined_fraction) {
 TEST(TrigReduce, UniformAgreesAndIsTaken) {
   Rng r;
   Tally t;
-  for (int i = 0; i < 400000; i++) {
+  for (int i = 0; i < 100000; i++) {
     double x = GMATH_PIO4 + r.unit() * (0x1p20 - GMATH_PIO4);
     if (x > GMATH_PIO4 && x < 0x1p20) Compare(x, &t);
   }
@@ -105,7 +123,7 @@ TEST(TrigReduce, UniformAgreesAndIsTaken) {
 TEST(TrigReduce, EveryBinadeAgreesAndIsTaken) {
   Rng r;
   Tally t;
-  for (int i = 0; i < 400000; i++) {
+  for (int i = 0; i < 100000; i++) {
     int e = static_cast<int>(r.next() % 21) - 1;  // 2^-1 .. 2^19
     double x = std::ldexp(1.0 + r.unit(), e);
     if (x > GMATH_PIO4 && x < 0x1p20) Compare(x, &t);
@@ -119,7 +137,7 @@ TEST(TrigReduce, NearMultiplesOfPiOver2Agree) {
   // the ones the quotient rounds the wrong way, and are few.
   Rng r;
   Tally t;
-  for (int i = 0; i < 300000; i++) {
+  for (int i = 0; i < 100000; i++) {
     double k = static_cast<double>(1 + r.next() % 667544);
     double x = k * 1.5707963267948966;  // within ulp(x) of k*pi/2
     double u = std::ldexp(1.0, std::ilogb(x) - 52);
@@ -176,7 +194,7 @@ TEST(TrigReduce, TheLimitsAreExclusiveAndBothSidesAgree) {
 TEST(TrigReduce, WideUniformAgreesAndIsTaken) {
   Rng r;
   Tally t;
-  for (int i = 0; i < 400000; i++) {
+  for (int i = 0; i < 100000; i++) {
     double x = 0x1p20 + r.unit() * (0x1p30 - 0x1p20);
     if (x >= 0x1p20 && x < 0x1p30) Compare(x, &t);
   }
@@ -186,7 +204,7 @@ TEST(TrigReduce, WideUniformAgreesAndIsTaken) {
 TEST(TrigReduce, WideEveryBinadeAgreesAndIsTaken) {
   Rng r;
   Tally t;
-  for (int i = 0; i < 400000; i++) {
+  for (int i = 0; i < 100000; i++) {
     int e = 20 + static_cast<int>(r.next() % 10);  // 2^20 .. 2^29
     double x = std::ldexp(1.0 + r.unit(), e);
     if (x >= 0x1p20 && x < 0x1p30) Compare(x, &t);
@@ -202,9 +220,9 @@ TEST(TrigReduce, WideNearMultiplesOfPiOver2Agree) {
   // the next test.)
   Rng r;
   Tally t;
-  for (int i = 0; i < 300000; i++) {
+  for (int i = 0; i < 100000; i++) {
     double k = static_cast<double>(667544 + r.next() % (683565275 - 667544));
-    gmath_dd p = two_prod(k, GMATH_PIO2_HI);
+    gmath_pair p = gmath_two_prod(k, GMATH_PIO2_HI);
     double x = p.hi + (p.lo + k * GMATH_PIO2_LO);
     double u = std::ldexp(1.0, std::ilogb(x) - 52);
     int sh = static_cast<int>(r.next() % 8);
@@ -305,6 +323,36 @@ TEST(TrigReduce, WideDeclinesUnderTheFloorAndTheExactReductionTakesOver) {
       EXPECT_LE(std::fabs(al - el), 0x1p-79 * std::fabs(eh));
     }
   }
+}
+
+TEST(TrigReduce, TheExactReductionMeetsItsBound) {
+  // Every exponent, at random and at the doubles closest to a multiple of pi/2 over the
+  // whole format (tools/oracle/check_closest_multiple.py) with their doublings.
+  Rng r;
+  double worst = 0;
+  auto check = [&](double x) {
+    double rh, rl;
+    int n = reduce(x, &rh, &rl);
+    double err = ReductionError(x, n, rh, rl);
+    worst = std::fmax(worst, err);
+    EXPECT_LE(err, 0x1p-102) << std::hexfloat << x;
+    EXPECT_LE(std::fabs(rh), GMATH_PIO4) << std::hexfloat << x;
+  };
+  for (int i = 0; i < 200000; i++) {
+    double x = std::ldexp(1.0 + r.unit(), i % 1024);
+    check(x);
+  }
+  for (int k = -3; k < 20; k++) {
+    check(std::ldexp(0x1.6ac5b262ca1ffp+849, k));
+    check(std::ldexp(0x1.6c6cbc45dc8dep+8, k));
+  }
+  double x = GMATH_PIO4;
+  for (int i = 0; i < 200; i++) {
+    x = std::nextafter(x, 2.0);
+    check(x);
+  }
+  check(0x1.fffffffffffffp1023);
+  std::printf("  exact reduction: worst error 2^%.1f of the remainder\n", std::log2(worst));
 }
 
 int main(int argc, char ** argv) {

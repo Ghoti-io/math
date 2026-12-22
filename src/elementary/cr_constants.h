@@ -24,4 +24,8 @@ static const rmp gmath_cr_inv_ln2 = {{0xd1a13247u, 0x8b25166cu, 0xdd695a58u, 0xe
 static const rmp gmath_cr_inv_ln10 = {{0xf78ea53cu, 0x3a3f2d44u, 0x45c9a202u, 0x3ee34602u,
     0xad33dc32u, 0x355baaafu, 0x37287195u, 0xde5bd8a9u}, -2, 0};
 
+/* pi / 2 */
+static const rmp gmath_cr_pi_half = {{0x3b139b22u, 0x020bbea6u, 0x8a67cc74u, 0x29024e08u,
+    0x80dc1cd1u, 0xc4c6628bu, 0x2168c234u, 0xc90fdaa2u}, 0, 0};
+
 #endif /* GHOTI_IO_GMATH_CR_CONSTANTS_H */

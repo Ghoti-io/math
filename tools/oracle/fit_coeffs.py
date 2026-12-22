@@ -13,7 +13,7 @@ src/elementary/trig_tables.h.
 
 Runs in the pinned oracle image (tools/oracle/oracle.py fit).  Everything it
 prints is computed here, from mpmath at 400 bits; no library's tables or code
-were read.  The kernel's own table and polynomial tails are a different file,
+were read.  The kernel's table is a different file,
 src/elementary/trig_kernel_table.h, printed by fit_kernel.py (`make oracle-fit`
 runs both).
 
@@ -34,7 +34,7 @@ from mpmath import mp, mpf, pi
 
 mp.prec = 400
 
-LIMBS = 42  # 32-bit words of 2/pi: 1344 bits, DBL_MAX needs 38 + 2
+LIMBS = 44  # 32-bit words of 2/pi: 1408 bits, what the 14-word window needs for DBL_MAX
 
 
 def dd_split(v):
@@ -117,7 +117,7 @@ def main():
 
 #include <stdint.h>
 """)
-    w("/* 2/pi as a binary fraction, 32 bits per word, most significant first,")
+    w("/* 2/pi as a binary fraction, truncated, 32 bits per word, most significant first,")
     w(" * after two zero words (bits at and before the binary point), which let the")
     w(" * reduction index the table with a small negative start. */")
     w("#define GMATH_TWO_OVER_PI_WORDS %d" % (LIMBS + 2))

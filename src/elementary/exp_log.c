@@ -80,43 +80,20 @@
 #include "logbase_constants.h"
 
 /*
- * The result of a slow path: the double nearest to u, which is within 2^-error
- * of the exact value v, relatively.  When both ends of that interval round alike
- * this is the rounding of v.  The searches named above exclude the other case for
- * exp, log, log1p and log2.  For expm1, log10 and pow nothing published that we
- * know of does, and a call has no way to report it: the rounding of u is returned
- * all the same.  It is then one of the two doubles around v, with v within
- * 2^-error of their midpoint, so the error is at most 0.5 + 2^(54 - error) ulp:
- * 0.5 + 2^-186, and 0.5 + 2^-184 for pow.  If the bits of the values behave as
- * random ones, the chance that any argument at all is such a one is about 2^-120
- * for expm1 and for log10, and about 2^-62 for pow, which has 2^122 pairs of
- * arguments with a result to decide.
- */
-static double gmath_cr_slow_result(rmp u, int error) {
-  uint64_t bits;
-  (void)gmath_cr_mp_test(u, error, &bits);
-  return gmath_double(bits);
-}
-
-/* The result for expm1 x and log1p x next to 0, |x| < 2^-54: x itself.  Both are
+ * What gmath_cr_slow_result returns when the slow test decides nothing.  The searches
+ * named above exclude that for exp, log, log1p and log2.  For expm1, log10 and pow
+ * nothing published that we know of does, and a call has no way to report it: the
+ * rounding of the approximation is returned all the same.  It is then one of the two
+ * doubles around v, with v within 2^-error of their midpoint, so the error is at most
+ * 0.5 + 2^(54 - error) ulp: 0.5 + 2^-186, and 0.5 + 2^-184 for pow.  If the bits of the
+ * values behave as random ones, the chance that any argument at all is such a one is
+ * about 2^-120 for expm1 and for log10, and about 2^-62 for pow, which has 2^122 pairs
+ * of arguments with a result to decide.
+ *
+ * gmath_cr_tiny is the result for expm1 x and log1p x next to 0, |x| < 2^-54.  Both are
  * x + d with |d| < x^2 (1/2 + |x|) < 2^-54.9 |x|, and the nearest midpoint is at
- * least 2^-54 |x| away (that close only below a power of two).  Zero is exact;
- * any other result is inexact, and a subnormal one underflows. */
-static double gmath_cr_tiny(double x) {
-  uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
-  if (ab == 0) {
-    return x;
-  }
-  if (ab < 0x0010000000000000ull) {
-    (void)gmath_underflow(0);
-  }
-  else {
-    volatile double one = 1.0;
-    volatile double t = one + 0x1p-54;
-    (void)t;
-  }
-  return x;
-}
+ * least 2^-54 |x| away (that close only below a power of two).
+ */
 
 /* ------------------------------------------------------------------------- */
 /* exp                                                                        */
