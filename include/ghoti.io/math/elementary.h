@@ -728,7 +728,7 @@ GMATH_API float gmath_atanf(float x);
  *
  * The result is the double nearest to the exact value, ties to even, for every
  * pair, the subnormal results included (rounded once): the same bits on every
- * target, and the bits of ::gmath_hypot_n of the two.  It is computed in double
+ * target, and the bits of ::gmath_hypot_result for the two.  It is computed in double
  * with a proven error bound and, for the pairs that bound cannot decide (about
  * one in 2^20, and every pair whose result lies exactly between two doubles),
  * exactly in integer arithmetic.  Assumes the default IEEE round-to-nearest

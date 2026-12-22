@@ -663,7 +663,7 @@ failing on planted defects in each path and in each arm, and `check-hyperbolic` 
 
 `src/elementary/hypot.c`. `gmath_hypot` is correctly rounded: the double nearest to
 `sqrt(x^2 + y^2)`, ties to even, for every pair, the subnormal results included (rounded
-once), the same bits on every target, and the bits of `gmath_hypot_n` of the two values
+once), the same bits on every target, and the bits of `gmath_hypot_result` for the two values
 (`testCorrect_rounding_roots` compares them over random pairs).
 
 **Fast path.** With `a >= b > 0` scaled by `2^-600` or `2^600` when `a` is outside
