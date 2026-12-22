@@ -41,10 +41,11 @@
  *     flag are rounded once, to 53 bits for a normal result and to fewer for a
  *     subnormal, half to even.
  *
- * Step 3 divides in one of three ways, all exact, chosen by the operands: no
- * division when B is 1 (a whole number), short division when B has one 32-bit
- * limb, and restoring long division otherwise.  The last is the general tier,
- * and the tests force it for every input and require the same bits (AD-13).
+ * Step 3 is the general tier: no division when B is 1 (a whole number), and
+ * restoring long division otherwise.  Before it, a product with a 128-bit power
+ * of ten (scaled.h) decides nearly every value, from its first 19 digits.  The
+ * tests force the general tier for every input and require the same bits and
+ * flags (AD-13).
  * No floating-point operation is used anywhere, so the rounding mode and the
  * exception flags are never read or changed.
  */
@@ -55,6 +56,7 @@
 
 #include "bignum.h"
 #include "decimal_internal.h"
+#include "scaled.h"
 
 #include <string.h>
 
@@ -153,6 +155,82 @@ static uint64_t gmath_decimal_round_q(uint64_t q, int64_t b, bool sticky, unsign
   return ((uint64_t) (ue + 1023) << 52) | (mant & 0x000fffffffffffffull);
 }
 
+/* The digits a 64-bit integer always holds: 10^19 < 2^64. */
+#define GMATH_DECIMAL_SCALED_DIGITS 19
+
+/* The exponent of the lowest set bit of a finite nonzero double. */
+static int64_t gmath_decimal_lowest_bit(uint64_t bits) {
+  uint64_t m = bits & 0x000fffffffffffffull;
+  int64_t e = -1074;
+  if ((bits >> 52) != 0) {
+    m |= (uint64_t) 1 << 52;
+    e = (int64_t) (bits >> 52) - 1075;
+  }
+  while ((m & 1u) == 0) {
+    m >>= 1;
+    e++;
+  }
+  return e;
+}
+
+/*
+ * The scaled tier: the significant digits [first, first + significant) of the
+ * spans, the first weighing 10^lead, rounded to a double.  False when undecided.
+ *
+ * The first 19 digits are an integer N.  If they are all, q and its flag come
+ * from one product.  If not, the value lies strictly between N and N + 1 units
+ * of the 19th digit.  Rounding keeps order, so when both ends round alike the
+ * value rounds so too.  It must also be known whether the value is a double
+ * itself, for the flag.  It is not when both ends have the same q, since every
+ * double is a whole number of q's units.  Nor is it when the decimal has a
+ * different number of places from the double: an odd m times 2^-k has exactly k.
+ */
+static bool gmath_decimal_round_scaled(const char * a, size_t a_length, const char * b,
+                                       size_t first, size_t significant, int lead,
+                                       uint64_t * bits, unsigned * flags) {
+  /* The product has 191 or 192 bits, so this leaves q 56 or 57. */
+  const int j = 135;
+  bool more = significant > GMATH_DECIMAL_SCALED_DIGITS;
+  int n = more ? GMATH_DECIMAL_SCALED_DIGITS : (int) significant;
+  int t = lead - (n - 1);
+  uint64_t v = 0;
+  for (int i = 0; i < n; ++i) {
+    v = v * 10u +
+        (uint64_t) (gmath_decimal_digit_at(a, a_length, b, first + (size_t) i) - '0');
+  }
+  int lz = gmath_leading_zeros_64(v);
+  uint64_t q;
+  bool rest;
+  int half;
+  if (!gmath_pow10_floor(v << lz, t, j, &q, &rest, &half)) {
+    return false;
+  }
+  int64_t bexp = (int64_t) gmath_pow10_exponent(t) + j - lz;
+  unsigned fl = 0;
+  uint64_t low = gmath_decimal_round_q(q, bexp, rest || more, &fl);
+  if (more) {
+    /* v + 1 <= 10^19 < 2^64, but it may have one bit more than v. */
+    int lz_next = gmath_leading_zeros_64(v + 1u);
+    uint64_t q_next;
+    unsigned fl_next = 0;
+    if (!gmath_pow10_floor((v + 1u) << lz_next, t, j, &q_next, &rest, &half) ||
+        gmath_decimal_round_q(q_next, bexp + lz - lz_next, true, &fl_next) != low ||
+        fl_next != fl) {
+      return false;
+    }
+    bool finite = low != 0 && low < 0x7ff0000000000000ull;
+    if (finite && (q_next != q || lz_next != lz)) {
+      int64_t last = (int64_t) lead - (int64_t) (significant - 1);
+      if (last >= 0 || last == gmath_decimal_lowest_bit(low)) {
+        return false;
+      }
+    }
+  }
+  *bits = low;
+  *flags = fl;
+  return true;
+}
+
 GMATH_Result gmath_decimal_round_spans(bool negative, const char * a, size_t a_length,
                                        const char * b, size_t b_length, int64_t exponent,
                                        bool force_general, double * out, unsigned * flags,
@@ -207,6 +285,13 @@ GMATH_Result gmath_decimal_round_spans(bool negative, const char * a, size_t a_l
   }
 
   size_t significant = last - first + 1;
+  if (!force_general && gmath_decimal_round_scaled(a, a_length, b, first, significant,
+                                                   (int) lead, &bits, &fl)) {
+    bits |= sign;
+    used = GMATH_DECIMAL_TIER_SCALED;
+    goto done;
+  }
+
   bool sticky = significant > GMATH_DECIMAL_KEEP;
   size_t keep = sticky ? GMATH_DECIMAL_KEEP : significant;
 
@@ -275,18 +360,11 @@ GMATH_Result gmath_decimal_round_spans(bool negative, const char * a, size_t a_l
     } else if (!gmath_big_shl(&den, (size_t) -k)) {
       return GMATH_ERR_INTERNAL;
     }
-    if (den.n == 1 && !force_general) {
-      uint32_t r = gmath_big_div_u32(&num, den.limb[0]);
-      q = gmath_big_shr_u64(&num, 0);
-      rest = r != 0;
-      used = GMATH_DECIMAL_TIER_DIV32;
-    } else {
-      if (!gmath_big_divmod_small_quotient(&num, &den, &scratch, &q)) {
-        return GMATH_ERR_INTERNAL;
-      }
-      rest = !gmath_big_is_zero(&num);
-      used = GMATH_DECIMAL_TIER_RESTORING;
+    if (!gmath_big_divmod_small_quotient(&num, &den, &scratch, &q)) {
+      return GMATH_ERR_INTERNAL;
     }
+    rest = !gmath_big_is_zero(&num);
+    used = GMATH_DECIMAL_TIER_RESTORING;
     bexp = -k;
   }
   if (q < ((uint64_t) 1 << 55) || q >= ((uint64_t) 1 << 57)) {

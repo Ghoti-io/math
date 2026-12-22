@@ -799,7 +799,9 @@ the rounding mode, nothing allocates, and no floating-point exception is raised.
 inexact, overflow and underflow (tininess before rounding) come back as flags. Written from the
 definitions below and the oracle's results; no implementation's source was read. The method is
 in the spirit of Clinger's (1990) exact fallback and of Steele and White's (1990) free-format
-output: exact integer arithmetic, with no approximation to correct afterwards.
+output: exact integer arithmetic, with no approximation to correct afterwards. In front of it,
+a table of powers of ten answers nearly every number, and only when its answer is exact ("The
+scaled tier" below).
 
 **Reading.** The value is `D * 10^E` with `D` an integer, its leading and trailing zeros removed.
 
@@ -828,12 +830,35 @@ output: exact integer arithmetic, with no approximation to correct afterwards.
   ones and the flag decide the rounding, ties to even. The rounded significand of a subnormal is
   its own encoding, so a carry into `2^52` is the smallest normal number with no special case.
   A carry out of a normal significand moves the exponent, and may overflow.
-* *Divisions, three ways, all exact.* No division when `B` is 1. Short division by one 32-bit
-  limb when `B * 2^max(-k, 0)` fits one, which covers a fraction of up to nine digits next to a
-  short integer, the usual shape of SVG and CSS. Restoring binary long division otherwise, which
-  is the general tier. The tests run every corpus input through both its own tier and the
-  general one, require the same bits and flags, and require each tier to be taken more than a
-  hundred times (AD-13).
+* *Divisions.* None when `B` is 1. Restoring binary long division otherwise, which is the
+  general tier. The tests run every corpus input through both its own tier and the general one,
+  require the same bits and flags, and require each tier to be taken more than a hundred times
+  (AD-13).
+
+**The scaled tier** (`scaled.h`). A 64-bit integer `n`, its top bit set, times `10^t`, from a table
+of `10^t` cut to 128 bits for `-342 <= t <= 341`.
+
+* *What the product says.* `10^t = (T + d) 2^b` with `T` the entry and `0 <= d < 1`, so
+  `n * 10^t / 2^b = P + n d` with `P = n T` of 191 or 192 bits and `0 <= n d < 2^64`. Both
+  conversions want the bits of this from bit `j` up, `129 <= j <= 191`, and how the rest compares
+  with nothing and with one half. Adding less than `2^64` to `P` cannot change either unless the
+  bits of `P` from 64 up to `j - 2` are all ones. Otherwise the answer is exact, and there is no
+  error bound to carry further.
+* *Where it cannot decide.* About one input in `2^62`, and the inputs that meet a boundary
+  exactly. For `0 <= t <= 55`, `10^t` fits the entry and `d = 0`. For `t < 0` a boundary is met
+  only if `5^-t` divides `n`, so `-t <= 27`; the product is then `(n / 5^-t) 2^(t - b)` with
+  `t - b >= 129`, a multiple of `2^128`, so it is the next one above `P` and is known exactly
+  (0.5 and 12.25). Anything else goes to the general tier.
+* *Reading more than 19 digits.* The first 19 are an integer `N < 2^64`, and the value lies
+  strictly between `N` and `N + 1` units of the 19th digit. Rounding is monotonic, so if both ends
+  round to the same double with the same flags, so does the value. What is left is whether the
+  value is itself a double, which decides the inexact flag. It is not when both ends have the
+  same `q`, as every double is a multiple of `q`'s unit. Nor is it when the decimal has a
+  different number of places from the double, since an odd multiple of `2^-k` has exactly `k`.
+  Otherwise the general tier decides.
+* *The table* is written by `tools/gen_decimal_pow10.py` from exact integers. `make
+  check-decimal-table` proves the bounds of every entry and the formula for `b`. Products are
+  made of 32-bit halves, so no 128-bit type is needed.
 
 **Writing.** With `x = m * 2^e`, the decimals that round to `x` form the interval between the
 midpoints next to `x`. Its ends are included when `m` is even (a tie goes to the even
@@ -846,11 +871,11 @@ end are `4m`, `4m + 2` and `4m - 2` (or `4m - 1`) times `2^(e-2)`.
   binary exponent and confirmed by the quotient that follows. With `s = L - 16`, each of the
   three values is divided once, exactly, by `10^s`. That gives an integer of 17 digits and a
   flag for a nonzero remainder; for `x`, the remainder is also compared with one half.
-* *The search.* For `n = 1, ..., 17`, the candidates with `n` significant digits are the
+* *The search.* For `n` from 17 down, the candidates with `n` significant digits are the
   integers `c` with `c * 10^(17-n)` inside the scaled interval. The bounds, and the candidate
   nearest `x` (half to even), are integer divisions of the three 17-digit integers by
-  `10^(17-n)`, with the flags deciding the exact cases. The first `n` with a candidate is the
-  shortest length. The nearest candidate inside the bounds is the answer, which clamping gives,
+  `10^(17-n)`, with the flags deciding the exact cases. A candidate of `n` digits
+  is one of `n + 1` with a zero added, so the last `n` with a candidate is the shortest length. The nearest candidate inside the bounds is the answer, which clamping gives,
   since all the candidates lie on one side of a nearest integer that falls outside.
 * *Seventeen digits suffice.* At `n = 17` the scaled interval is wider than one unit, so it
   holds an integer. Its width is `2^(e-1) * 2 / 10^s`, at least `2^-53 * x / 10^s > 2^-53 * 10^16 > 1.1`.
@@ -861,8 +886,7 @@ end are `4m`, `4m + 2` and `4m - 2` (or `4m - 1`) times `2^(e-2)`.
   * An integer below `2^53` is its own shortest spelling. Its interval is at most one unit
     wide, so any other decimal in it is at least as long, and a decimal with fewer significant
     digits, being a multiple of a higher power of ten, is at least one unit away.
-  * When `s <= 0` and `e < 2` (every `|x|` below `10^16` that is not an integer), the divisor
-    is a power of two and the three divisions are shifts.
+  * Any other division is a product in the scaled tier, with `t = -s`.
 
 **Gates.**
 * *The corpus.* `tests/corpus/decimal_parse.corpus` and `decimal_shortest.corpus` are written by
@@ -877,10 +901,10 @@ end are `4m`, `4m + 2` and `4m - 2` (or `4m - 1`) times `2^(e-2)`.
 * *Cross-target hash.* Both functions are in the corpus hash, outside its total, so the
   cross-target scripts compare them.
 * *Unit tests.* `testDecimal` checks the grammar's edges, the arguments refused, inputs of
-  100,000 digits, the inverse property over 200,000 random doubles, and the same results in
+  100,000 digits, digits cut between the 17th and the 25th next to a boundary, the inverse property over 200,000 random doubles, and the same results in
   every rounding mode with no exception raised.
-* *Planted defects.* `make check-planted-decimal` plants 40 defects, in the truncation, the
-  early decisions, the rounding, the grammar, the search and the integer operations, and requires
+* *Planted defects.* `make check-planted-decimal` plants 48 defects, in the truncation, the
+  early decisions, the rounding, the scaled product, the grammar, the search and the integer operations, and requires
   each to fail. Its header says what is deliberately not planted, and why.
 
 Not provided: hexadecimal floating point (an integer in any radix is, in "Non-decimal integer
@@ -2779,24 +2803,22 @@ The host's libm may use fused multiply-adds, which this library may not, so `pow
 more flops here. Story 4 measured `hypot` with a hardware `sqrt` in place of its table and two Newton
 steps at 1.1 against libm where its own square root measured 1.5; story 4a took the first.
 
-And the decimal conversions (ns per call including loop and call overhead, 4,096 inputs, best of
-200 repeats, one core pinned, three runs agreeing within 3%, the same image; the parse input is
-the shortest spelling of each double, `digits` `e` `exponent`; glibc's `strtod` and
+And the decimal conversions, from `make bench`'s last program (`tools/bench-decimal.c`; ns per call
+including loop and call overhead, 4,096 inputs, best of 200 repeats, one core pinned, the middle of
+three runs that agree within 20%, the same image on a laptop's x86-64; glibc's `strtod` and
 `snprintf("%.17g")` beside them, the second producing 17 digits rather than the shortest):
 
 | inputs | `gmath_decimal_parse` | `strtod` | `gmath_decimal_shortest` | `%.17g` |
 |---|---|---|---|---|
-| integers below 10^6 | 27 | 31 | 12 | 137 |
-| two-place decimals below 1000 | 42 | 46 | 68 | 210 |
-| doubles of uniformly random bits | 570 | 145 | 1,440 | 355 |
+| integers below 10^6 | 34 | 26 | 13 | 145 |
+| two-place decimals below 1000 | 39 | 47 | 66 | 227 |
+| 17 digits, any exponent | 79 | 152 | 84 | 381 |
+| 17 digits, below 2^-900 | 77 | 167 | 82 | 283 |
+| 30 digits, any exponent | 198 | 197 | 89 | 380 |
 
-The first two rows are what a document format writes, and both functions are faster there than
-glibc's. The third row spans the whole exponent range, where every conversion takes the big
-integer path: its cost grows with the decimal exponent, about 2,100 bits at 10^-308, and nothing
-here yet avoids it. A fast tier for wide exponents, a precomputed table of powers of ten wide enough
-to decide most inputs and the big integer path for the rest, would follow the pattern of the two
-fast tiers above: gated against the general tier on every corpus input, each of its outcomes seen
-taken. It is not written.
+The cost no longer depends on the exponent. Before the scaled tier the third row was 640 and 1,680
+ns, and the fourth 1,530 and 1,050. The general tier still costs that, and what reaches it is a
+decimal of more than 19 digits that is a double, or a midpoint, or next to one.
 
 ### Exact Float decomposition and scaling
 

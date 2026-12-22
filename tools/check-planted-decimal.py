@@ -35,6 +35,11 @@ What is NOT planted, and why:
     predecessor, the largest subnormal, is one unit below it, as every other
     neighbour is): halving it moves only the lower end of 2^-1022's interval,
     and the shortest spelling of 2^-1022 lies above it, so no result changes
+  - the limits of the table's exact entries (5^55) and of 64-bit powers of five
+    (5^27): a lower limit only sends inputs to the general tier.  The entries
+    themselves are checked by `make check-decimal-table`
+  - that the first 19 of more digits are rounded as having something below them:
+    without it the flags of the two ends differ and the general tier decides
   - the capacity of the integer (4,096 bits): the method's bounds keep every
     operand below 3,800 bits, so a smaller capacity that still holds them
     changes nothing, and one that does not is an ERR_INTERNAL the corpus test
@@ -50,16 +55,18 @@ import shlex
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SRC = Path("src/decimal")
-SOURCES = ("bignum.h", "decimal_internal.h", "parse.c", "shortest.c")
+SOURCES = ("bignum.h", "decimal_internal.h", "pow10_table.h", "scaled.h", "parse.c", "shortest.c")
 CORPUS = Path("tests/corpus")
 PARSE = "DecimalCorpus.ParseEqualsTheOracleInBitsAndFlags"
 TIERS = "DecimalCorpus.EveryParseTierEqualsTheGeneralTierAndIsTaken"
 SHORT = "DecimalCorpus.ShortestEqualsTheOracleAndEveryTierAgrees"
 INVERSE = "DecimalInverse.ShortestDigitsReadBackToTheSameDouble"
-P, S, B = "parse.c", "shortest.c", "bignum.h"
+CUT = "DecimalTiers.DigitsCutNearABoundaryRoundAsInTheGeneralTier"
+P, S, B, T = "parse.c", "shortest.c", "bignum.h", "scaled.h"
 
 # (name, file, old, new, the tests one of which must fail, whether the corpus hash must fail)
 PLANTS = [
@@ -87,8 +94,17 @@ PLANTS = [
     ("parse: inexact never flagged", P, "  if (inexact) {\n    *flags |= GMATH_DECIMAL_INEXACT;", "  if (inexact) {\n    *flags |= 0;", (PARSE,), True),
     ("parse: q placed one bit low", P, "    int64_t k = 56 - la + lb; /* puts q in (2^55, 2^57) */", "    int64_t k = 55 - la + lb; /* puts q in (2^55, 2^57) */", (PARSE,), True),
     ("parse: a whole number's lost bits ignored", P, "      rest = gmath_big_low_bits_nonzero(&num, la - 57);", "      rest = false;", (PARSE,), True),
-    ("parse: the short division's remainder ignored", P, "      rest = r != 0;\n      used = GMATH_DECIMAL_TIER_DIV32;", "      (void) r;\n      rest = false;\n      used = GMATH_DECIMAL_TIER_DIV32;", (PARSE, TIERS), True),
-    ("parse: the restoring division's remainder ignored", P, "      rest = !gmath_big_is_zero(&num);\n      used = GMATH_DECIMAL_TIER_RESTORING;", "      rest = false;\n      used = GMATH_DECIMAL_TIER_RESTORING;", (PARSE, TIERS), True),
+    ("parse: the restoring division's remainder ignored", P, "    rest = !gmath_big_is_zero(&num);\n    used = GMATH_DECIMAL_TIER_RESTORING;", "    rest = false;\n    used = GMATH_DECIMAL_TIER_RESTORING;", (PARSE, TIERS), True),
+    # --- parse: the scaled tier's argument about the digits after the 19th ---
+    ("parse: the digits after the 19th ignored", P, "    if (!gmath_pow10_floor((v + 1u) << lz_next, t, j, &q_next, &rest, &half) ||\n        gmath_decimal_round_q(q_next, bexp + lz - lz_next, true, &fl_next) != low ||\n        fl_next != fl) {", "    q_next = q;\n    fl_next = fl;\n    if (fl_next != fl) {", (PARSE, CUT), True),
+    ("parse: a double with more than 19 digits flagged inexact", P, "      if (last >= 0 || last == gmath_decimal_lowest_bit(low)) {", "      if (last > 1000) {", (PARSE, CUT), True),
+    ("parse: a long whole number taken for no double", P, "      if (last >= 0 || last == gmath_decimal_lowest_bit(low)) {", "      if (last == gmath_decimal_lowest_bit(low)) {", (PARSE, CUT), False),
+    # --- the scaled product ---
+    ("scaled: an undecided product answered", T, "    if (t >= 0 || t < -GMATH_POW5_MAX || n % gmath_pow5_64(-t) != 0) {\n      return false;\n    }\n    p2++;", "    p2 += 0u;", (PARSE, SHORT), True),
+    ("scaled: a cut entry taken for exact", T, "  bool exact = t >= 0 && t <= GMATH_POW10_EXACT;", "  bool exact = true;", (PARSE, SHORT, TIERS), False),
+    ("scaled: the carry of the low product lost", T, "  p2 += p1 < carry ? 1u : 0u;", "  p2 += 0u;", (PARSE, SHORT), False),
+    ("scaled: a carry lost between the halves", T, "  uint64_t mid = (p00 >> 32) + (uint32_t) p01 + (uint32_t) p10;", "  uint64_t mid = (uint32_t) ((p00 >> 32) + (uint32_t) p01 + (uint32_t) p10);", (PARSE, SHORT), True),
+    ("scaled: the exponent of 10^t one high", T, ">> 16) - 1200 - 127;", ">> 16) - 1200 - 126;", (PARSE, SHORT), True),
     # --- parse: the grammar ---
     ("parse: an incomplete exponent consumed", P, "    if (j < length && text[j] >= '0' && text[j] <= '9') {\n      while", "    i = j;\n    if (j < length && text[j] >= '0' && text[j] <= '9') {\n      while", ("DecimalParse.ReadsTheLongestNumberAndStopsBeforeAnIncompleteExponent",), False),
     ("parse: a bare point is a number", P, "  if (int_length == 0 && frac_length == 0) {\n    return GMATH_ERR_FORMAT;", "  if (int_length == 0 && frac_length == 0 && i == int_start) {\n    return GMATH_ERR_FORMAT;", ("DecimalParse.RefusesTextThatDoesNotStartWithANumberAndWritesNothing",), False),
@@ -97,12 +113,13 @@ PLANTS = [
     ("shortest: the ends excluded for an even significand", S, "  bool inclusive = (m & 1u) == 0;", "  bool inclusive = false;", (SHORT,), True),
     ("shortest: the ends included for an odd significand", S, "  bool inclusive = (m & 1u) == 0;", "  bool inclusive = true;", (SHORT, INVERSE), True),
     ("shortest: the gap below a power of two not halved", S, "  bool closer_below = frac == 0 && biased > 1;", "  bool closer_below = false;", (SHORT, INVERSE), True),
-    ("shortest: the nearest candidate not taken", S, "    if (c < c_lo) {\n      c = c_lo;\n    } else if (c > c_hi) {\n      c = c_hi;\n    }", "    c = c_lo;", (SHORT,), True),
-    ("shortest: x rounded down to the candidate", S, "    c += up ? 1u : 0u;", "    c += 0u * (up ? 1u : 0u);", (SHORT,), True),
-    ("shortest: one digit fewer than the shortest tried first", S, "  for (int n = 1; n <= 17; ++n) {", "  for (int n = 2; n <= 17; ++n) {", (SHORT,), True),
+    ("shortest: the nearest candidate not taken", S, "  if (c < c_lo) {\n    c = c_lo;\n  } else if (c > c_hi) {\n    c = c_hi;\n  }", "  c = c_lo;", (SHORT,), True),
+    ("shortest: x rounded down to the candidate", S, "  c += up ? 1u : 0u;", "  c += 0u * (up ? 1u : 0u);", (SHORT,), True),
+    ("shortest: the search stops one digit early", S, "  while (k < 16) {", "  while (k < 15) {", (SHORT,), True),
+    ("shortest: a cut-off end taken for exact", S, "    lo_exact = lo_exact && lo % 10u == 0;", "    lo_exact = lo % 10u == 0;", (SHORT, INVERSE), True),
     ("shortest: trailing zeros kept", S, "  while (c % 10u == 0) {\n    c /= 10u;\n    exponent++;\n  }", "  (void)0;", (SHORT,), True),
     ("shortest: the integer tier takes a fraction", S, "      (e == 0 || (m & (((uint64_t) 1 << -e) - 1u)) == 0)) {", "      true) {", (SHORT, INVERSE), True),
-    ("shortest: the shift tier's remainder ignored", S, "    *rest = gmath_big_low_bits_nonzero(&num, k);", "    *rest = false;", (SHORT, INVERSE), True),
+    ("scaled: the remainder ignored", T, "  *rest = half_bit || below;", "  *rest = false;", (PARSE, SHORT, INVERSE), True),
     ("shortest: the zero spelled with an exponent", S, "    d.digits[0] = '0';\n    d.length = 1;\n    d.exponent = 0;", "    d.digits[0] = '0';\n    d.length = 1;\n    d.exponent = 1;", (SHORT, "DecimalShortest.ZeroIsOneDigitWithTheSignOfX"), True),
     # --- the integers ---
     ("bignum: a carry lost in multiplication", B, "    a->limb[a->n++] = (uint32_t) carry;", "    (void)0;", (PARSE, SHORT), True),
@@ -186,26 +203,30 @@ def main():
             fail("control: the unplanted copy fails (%s, hash gate %d):\n%s" % (failed, hrc, out[-1500:]))
         else:
             print("  ok   %-66s passes" % "control")
-    for name, fname, old, new, wanted, want_hash in PLANTS:
+    def plant(item):
+        name, fname, old, new, wanted, want_hash = item
         d = stage(name, (fname, old, new))
         if d is None:
-            continue
+            return
         rc, failed, hrc, out = run(d)
         if rc == 0:
             fail("%s: testDecimal passed with the defect planted" % name)
-            continue
+            return
         if rc < 0 or rc >= 128:
             # Killed by a signal (a division by a zero limb): seen, though no
             # test could report it by name.
             print("  ok   %-66s caught: testDecimal died of signal %d" % (name, -rc if rc < 0 else rc - 128))
-            continue
+            return
         if not any(w in failed for w in wanted):
             fail("%s: testDecimal failed (%s) but not %s" % (name, ", ".join(failed), " or ".join(wanted)))
-            continue
+            return
         if want_hash and hrc == 0:
             fail("%s: the corpus hash gate passed although the corpus test failed" % name)
-            continue
+            return
         print("  ok   %-66s caught by %s%s" % (name, ", ".join(failed), " and the corpus hash" if want_hash else ""))
+    # Each plant has a directory of its own; map() raises what a plant raised.
+    with ThreadPoolExecutor(max_workers=max(1, int(env.get("PLANT_JOBS") or 1))) as pool:
+        list(pool.map(plant, PLANTS))
     if failures:
         sys.stderr.write("check-planted-decimal: %d of %d plants not seen\n" % (len(failures), len(PLANTS) + 1))
         return 1

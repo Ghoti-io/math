@@ -35,21 +35,20 @@
  * end 4m + 2, the lower end 4m - 2 or 4m - 1.  With L the power of ten of x's
  * leading digit and s = L - 16, each is divided once, exactly, by 10^s, giving
  * a 17-digit integer part and a flag for a nonzero remainder (for x, the
- * remainder's comparison with one half).  For n = 1, 2, ..., 17 the candidates
- * with n significant digits are the integers c in the scaled interval divided
- * by 10^(17 - n); those bounds and the one nearest x follow from the 17-digit
- * parts and the flags by integer division.  The first n with a candidate is the
- * shortest length, and the candidate nearest x (half to even) is the answer.
- * Seventeen digits always suffice: the interval is wider than one unit there
- * (documentation/design.md, "Decimal conversion").
+ * remainder's comparison with one half).  The candidates with n significant
+ * digits are the integers c in the scaled interval divided by 10^(17 - n); those
+ * bounds and the one nearest x follow from the 17-digit parts and the flags by
+ * integer division.  The smallest n with a candidate, found by dropping one
+ * digit at a time, is the shortest length, and the candidate nearest x (half to
+ * even) is the answer.  Seventeen digits always suffice: the interval is wider
+ * than one unit there (documentation/design.md, "Decimal conversion").
  *
- * Two fast tiers, each checked against the general one on every corpus input
- * and shown taken (AD-13).  An integer of magnitude below 2^53 is its own
- * answer: its interval is at most one unit wide, so no shorter decimal lies in
- * it.  And when the divisor 2^(2 - e) * 10^s is a power of two (s <= 0, which is
- * every |x| below 10^16, and e < 2), the three divisions are shifts.  A divisor
- * of one 32-bit limb is divided short; anything else by restoring division, the
- * general tier.
+ * The fast tiers are checked against the general one on every corpus input and
+ * shown taken (AD-13).  An integer of magnitude below 2^53 is its own answer:
+ * its interval is at most one unit wide, so no shorter decimal lies in it.
+ * Otherwise a division is a product with a 128-bit power of ten (scaled.h).  The
+ * few that cannot decide divide big integers by restoring division, the general
+ * tier.
  */
 
 #include <ghoti.io/math/macros.h>
@@ -58,6 +57,7 @@
 
 #include "bignum.h"
 #include "decimal_internal.h"
+#include "scaled.h"
 
 #include <string.h>
 
@@ -108,6 +108,18 @@ static void gmath_decimal_emit(uint64_t c, int exponent, GMATH_Decimal * out) {
  */
 static bool gmath_decimal_scaled(uint64_t v, int f, int s, bool force_general, uint64_t * q,
                                  bool * rest, int * half, gmath_decimal_tier * tier) {
+  if (!force_general) {
+    int lz = gmath_leading_zeros_64(v);
+    int against_half;
+    if (gmath_pow10_floor(v << lz, -s, lz - f - gmath_pow10_exponent(-s), q, rest,
+                          &against_half)) {
+      if (half != NULL) {
+        *half = against_half;
+      }
+      *tier = GMATH_DECIMAL_TIER_SCALED;
+      return true;
+    }
+  }
   gmath_big num;
   gmath_big den;
   gmath_big scratch;
@@ -126,38 +138,6 @@ static bool gmath_decimal_scaled(uint64_t v, int f, int s, bool force_general, u
     }
   } else if (!gmath_big_mul_pow10(&num, (unsigned) -s)) {
     return false;
-  }
-  if (s <= 0 && f < 0 && !force_general) {
-    /* The divisor is 2^-f: the quotient is a shift and the remainder its low
-     * bits; one half of the divisor is bit -f - 1. */
-    size_t k = (size_t) -f;
-    if (gmath_big_bitlen(&num) > k + 63) {
-      return false;
-    }
-    *q = gmath_big_shr_u64(&num, k);
-    *rest = gmath_big_low_bits_nonzero(&num, k);
-    if (half != NULL) {
-      bool top = (gmath_big_shr_u64(&num, k - 1) & 1u) != 0;
-      bool below = gmath_big_low_bits_nonzero(&num, k - 1);
-      *half = top ? (below ? 1 : 0) : -1;
-    }
-    *tier = GMATH_DECIMAL_TIER_SHIFT;
-    return true;
-  }
-  if (den.n == 1 && !force_general) {
-    uint32_t d = den.limb[0];
-    uint32_t r = gmath_big_div_u32(&num, d);
-    if (gmath_big_bitlen(&num) > 63) {
-      return false;
-    }
-    *q = gmath_big_shr_u64(&num, 0);
-    *rest = r != 0;
-    if (half != NULL) {
-      uint64_t twice = (uint64_t) r * 2u;
-      *half = twice < d ? -1 : (twice == d ? 0 : 1);
-    }
-    *tier = GMATH_DECIMAL_TIER_DIV32;
-    return true;
   }
   if (!gmath_big_divmod_small_quotient(&num, &den, &scratch, q)) {
     return false;
@@ -261,45 +241,55 @@ GMATH_Result gmath_decimal_shortest_tiered(double x, bool force_general, GMATH_D
     return GMATH_ERR_INTERNAL;
   }
 
-  for (int n = 1; n <= 17; ++n) {
-    int k = 17 - n;
-    uint64_t p = gmath_decimal_pow10_u64[k];
-    uint64_t lo_q = ql / p;
-    bool lo_exact = ql % p == 0 && !rl;
-    uint64_t c_lo = (lo_exact && inclusive) ? lo_q : lo_q + 1u;
-    uint64_t hi_q = qh / p;
-    bool hi_exact = qh % p == 0 && !rh;
-    if (hi_exact && !inclusive && hi_q == 0) {
-      continue;
-    }
-    uint64_t c_hi = (hi_exact && !inclusive) ? hi_q - 1u : hi_q;
-    if (c_lo > c_hi) {
-      continue;
-    }
-    uint64_t c = qx / p;
-    uint64_t r = qx % p;
-    bool up;
-    if (k == 0) {
-      up = hx > 0 || (hx == 0 && (c & 1u) != 0);
-    } else {
-      uint64_t half = p / 2u;
-      up = r > half || (r == half && (rx || (c & 1u) != 0));
-    }
-    c += up ? 1u : 0u;
-    if (c < c_lo) {
-      c = c_lo;
-    } else if (c > c_hi) {
-      c = c_hi;
-    }
-    gmath_decimal_emit(c, s + k, &d);
-    *out = d;
-    if (tier != NULL) {
-      /* The search, by the way its divisions were made. */
-      *tier = division == GMATH_DECIMAL_TIER_RESTORING ? GMATH_DECIMAL_TIER_GENERAL : division;
-    }
-    return GMATH_OK;
+  /* Drop digits from the end while a candidate is left.  A candidate of n digits
+   * is one of n + 1 digits with a zero added, so the first length with none ends
+   * the search.  qh >= 10^16, so hi stays positive while k <= 16. */
+  uint64_t lo = ql;
+  uint64_t hi = qh;
+  bool lo_exact = !rl;
+  bool hi_exact = !rh;
+  uint64_t c_lo = (lo_exact && inclusive) ? lo : lo + 1u;
+  uint64_t c_hi = (hi_exact && !inclusive) ? hi - 1u : hi;
+  if (c_lo > c_hi) {
+    return GMATH_ERR_INTERNAL; /* seventeen digits always suffice */
   }
-  return GMATH_ERR_INTERNAL; /* seventeen digits always suffice */
+  int k = 0;
+  while (k < 16) {
+    lo_exact = lo_exact && lo % 10u == 0;
+    hi_exact = hi_exact && hi % 10u == 0;
+    lo /= 10u;
+    hi /= 10u;
+    uint64_t next_lo = (lo_exact && inclusive) ? lo : lo + 1u;
+    uint64_t next_hi = (hi_exact && !inclusive) ? hi - 1u : hi;
+    if (next_lo > next_hi) {
+      break;
+    }
+    c_lo = next_lo;
+    c_hi = next_hi;
+    k++;
+  }
+  uint64_t p = gmath_decimal_pow10_u64[k];
+  uint64_t c = qx / p;
+  uint64_t r = qx % p;
+  bool up;
+  if (k == 0) {
+    up = hx > 0 || (hx == 0 && (c & 1u) != 0);
+  } else {
+    uint64_t half = p / 2u;
+    up = r > half || (r == half && (rx || (c & 1u) != 0));
+  }
+  c += up ? 1u : 0u;
+  if (c < c_lo) {
+    c = c_lo;
+  } else if (c > c_hi) {
+    c = c_hi;
+  }
+  gmath_decimal_emit(c, s + k, &d);
+  *out = d;
+  if (tier != NULL) {
+    *tier = division; /* the way x was divided */
+  }
+  return GMATH_OK;
 }
 
 GMATH_Result gmath_decimal_shortest(double x, GMATH_Decimal * out) {

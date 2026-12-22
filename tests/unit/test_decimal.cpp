@@ -27,6 +27,7 @@
 
 #include <cfenv>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -131,7 +132,7 @@ TEST(DecimalCorpus, ParseEqualsTheOracleInBitsAndFlags) {
 TEST(DecimalCorpus, EveryParseTierEqualsTheGeneralTierAndIsTaken) {
   auto rows = Load("decimal_parse", 3);
   ASSERT_GE(rows.size(), MinEntries());
-  size_t taken[6] = {0, 0, 0, 0, 0, 0};
+  size_t taken[GMATH_DECIMAL_TIER_RESTORING + 1] = {};
   size_t bad = 0;
   for (const auto & r : rows) {
     // Split the text the way gmath_decimal_parse does, independently: the
@@ -167,7 +168,7 @@ TEST(DecimalCorpus, EveryParseTierEqualsTheGeneralTierAndIsTaken) {
     int64_t last = e - static_cast<int64_t>(fp.size());
     double fast = 0, general = 0;
     unsigned ff = 99, gf = 99;
-    gmath_decimal_tier tf = GMATH_DECIMAL_TIER_GENERAL, tg = GMATH_DECIMAL_TIER_GENERAL;
+    gmath_decimal_tier tf = GMATH_DECIMAL_TIER_SPECIAL, tg = GMATH_DECIMAL_TIER_SPECIAL;
     GMATH_Result a = gmath_decimal_round_spans(neg, ip.data(), ip.size(), fp.data(), fp.size(), last, false, &fast, &ff, &tf);
     GMATH_Result b = gmath_decimal_round_spans(neg, ip.data(), ip.size(), fp.data(), fp.size(), last, true, &general, &gf, &tg);
     taken[tf]++;
@@ -178,19 +179,19 @@ TEST(DecimalCorpus, EveryParseTierEqualsTheGeneralTierAndIsTaken) {
                       << ", the general tier " << BitsOf(general);
       }
     }
-    EXPECT_NE(tg, GMATH_DECIMAL_TIER_DIV32) << "the general tier must not divide by one limb";
+    EXPECT_NE(tg, GMATH_DECIMAL_TIER_SCALED) << "the general tier must not use the table";
   }
   EXPECT_EQ(bad, 0u);
   EXPECT_GT(taken[GMATH_DECIMAL_TIER_SPECIAL], 10u);
+  EXPECT_GT(taken[GMATH_DECIMAL_TIER_SCALED], 1000u);
   EXPECT_GT(taken[GMATH_DECIMAL_TIER_SHIFT], 100u);
-  EXPECT_GT(taken[GMATH_DECIMAL_TIER_DIV32], 100u);
   EXPECT_GT(taken[GMATH_DECIMAL_TIER_RESTORING], 100u);
 }
 
 TEST(DecimalCorpus, ShortestEqualsTheOracleAndEveryTierAgrees) {
   auto rows = Load("decimal_shortest", 3);
   ASSERT_GE(rows.size(), MinEntries()) << "the corpus " << CorpusDir() << "/decimal_shortest.corpus is missing or short";
-  size_t taken[6] = {0, 0, 0, 0, 0, 0};
+  size_t taken[GMATH_DECIMAL_TIER_RESTORING + 1] = {};
   size_t bad = 0;
   for (const auto & r : rows) {
     uint64_t u = Hex(r[0]);
@@ -199,7 +200,7 @@ TEST(DecimalCorpus, ShortestEqualsTheOracleAndEveryTierAgrees) {
     GMATH_Result a = gmath_decimal_shortest_tiered(DoubleOf(u), false, &d, &t);
     GMATH_Result b = gmath_decimal_shortest_tiered(DoubleOf(u), true, &g, &tg);
     taken[t]++;
-    EXPECT_TRUE(tg == GMATH_DECIMAL_TIER_GENERAL || tg == GMATH_DECIMAL_TIER_SPECIAL) << std::hex << u;
+    EXPECT_TRUE(tg == GMATH_DECIMAL_TIER_RESTORING || tg == GMATH_DECIMAL_TIER_SPECIAL) << std::hex << u;
     std::string want = r[1] + "e" + r[2];
     bool ok = a == GMATH_OK && b == GMATH_OK && std::string(d.digits) + "e" + std::to_string(d.exponent) == want &&
               Spelled(d) == Spelled(g) && d.negative == ((u >> 63) != 0) && d.length == std::strlen(d.digits);
@@ -213,8 +214,96 @@ TEST(DecimalCorpus, ShortestEqualsTheOracleAndEveryTierAgrees) {
   }
   EXPECT_EQ(bad, 0u);
   EXPECT_GT(taken[GMATH_DECIMAL_TIER_INTEGER], 1000u);
-  EXPECT_GT(taken[GMATH_DECIMAL_TIER_SHIFT], 1000u);
-  EXPECT_GT(taken[GMATH_DECIMAL_TIER_GENERAL], 1000u);
+  EXPECT_GT(taken[GMATH_DECIMAL_TIER_SCALED], 1000u);
+}
+
+// The scaled tier reads 19 digits and argues about the rest, so it is asked
+// about the inputs where the rest matters: a boundary's digits cut off there or
+// a little later, and one unit away, for every long decimal of the corpus (the
+// midpoints between doubles), and the digits of random doubles cut anywhere.
+TEST(DecimalTiers, DigitsCutNearABoundaryRoundAsInTheGeneralTier) {
+  size_t taken[GMATH_DECIMAL_TIER_RESTORING + 1] = {};
+  size_t bad = 0;
+  auto check = [&](const std::string & digits, int64_t last) {
+    double fast = 0, general = 0;
+    unsigned ff = 99, gf = 99;
+    gmath_decimal_tier t = GMATH_DECIMAL_TIER_SPECIAL;
+    GMATH_Result a = gmath_decimal_round_spans(false, digits.data(), digits.size(), nullptr, 0, last, false, &fast, &ff, &t);
+    GMATH_Result b = gmath_decimal_round_spans(false, digits.data(), digits.size(), nullptr, 0, last, true, &general, &gf, nullptr);
+    taken[t]++;
+    if ((a != GMATH_OK || b != GMATH_OK || BitsOf(fast) != BitsOf(general) || ff != gf) && ++bad <= 10) {
+      ADD_FAILURE() << digits << "e" << last << ": tier " << t << " gives " << std::hex << BitsOf(fast) << " flags "
+                    << ff << ", the general tier " << BitsOf(general) << " flags " << gf;
+    }
+  };
+  // The digits, and those one unit in the last place above and below.
+  auto around = [&](const std::string & digits, int64_t last) {
+    check(digits, last);
+    std::string up = digits, down = digits;
+    if (up.back() != '9') {
+      up.back()++;
+      check(up, last);
+    }
+    if (down.back() != '0') {
+      down.back()--;
+      check(down, last);
+    }
+  };
+  size_t cut = 0;
+  for (const auto & r : Load("decimal_parse", 3)) {
+    std::string digits;
+    int64_t places = 0;
+    size_t i = r[0][0] == '-' || r[0][0] == '+' ? 1 : 0;
+    bool point = false;
+    for (; i < r[0].size() && r[0][i] != 'e' && r[0][i] != 'E'; ++i) {
+      if (r[0][i] == '.') {
+        point = true;
+      } else {
+        digits += r[0][i];
+        places += point ? 1 : 0;
+      }
+    }
+    int64_t e = i < r[0].size() ? std::strtoll(r[0].c_str() + i + 1, nullptr, 10) : 0;
+    size_t zeros = digits.find_first_not_of('0');
+    if (zeros == std::string::npos || digits.size() - zeros <= 25 || e > 100000 || e < -100000) {
+      continue;
+    }
+    digits.erase(0, zeros);
+    cut++;
+    for (size_t n = 17; n <= 25; ++n) {
+      around(digits.substr(0, n), e - places + static_cast<int64_t>(digits.size() - n));
+    }
+  }
+  EXPECT_GT(cut, 1000u);
+  size_t n = 50000;
+  if (const char * env = std::getenv("GMATH_DECIMAL_SOAK")) {
+    n = std::strtoull(env, nullptr, 10);
+  }
+  std::mt19937_64 rng(20261222);
+  for (size_t i = 0; i < n; ++i) {
+    uint64_t u = rng() >> 1;
+    // Half of them have few bits, so that their digits end: 2^-k has k places.
+    if ((i & 1) != 0) {
+      u &= ~((uint64_t{1} << (rng() % 53)) - 1);
+      u = (u & 0x000fffffffffffffull) | ((uint64_t{960} + rng() % 130) << 52);
+    }
+    if ((u >> 52) == 0x7ff) {
+      continue;
+    }
+    char text[128];
+    int places = static_cast<int>(rng() % 60);
+    std::snprintf(text, sizeof text, "%.*e", places, DoubleOf(u));
+    char * e = std::strchr(text, 'e');
+    std::string digits(1, text[0]);
+    if (places > 0) {
+      digits.append(text + 2, e);
+    }
+    around(digits, std::strtoll(e + 1, nullptr, 10) - places);
+  }
+  EXPECT_EQ(bad, 0u);
+  EXPECT_GT(taken[GMATH_DECIMAL_TIER_SCALED], 1000u);
+  EXPECT_GT(taken[GMATH_DECIMAL_TIER_SHIFT], 100u);
+  EXPECT_GT(taken[GMATH_DECIMAL_TIER_RESTORING], 100u);
 }
 
 // The inverse property decimal.h states, over random doubles of every exponent.
