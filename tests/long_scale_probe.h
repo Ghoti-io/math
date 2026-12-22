@@ -5,6 +5,7 @@
 #ifndef GHOTI_IO_GMATH_TEST_LONG_SCALE_PROBE_H
 #define GHOTI_IO_GMATH_TEST_LONG_SCALE_PROBE_H
 #include "corpus_hash.h"
+#include "fp_controls.h"
 #include <errno.h>
 #include <fenv.h>
 #include <ghoti.io/math/basic.h>
@@ -14,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 /* The corpus enumerates the five standard exception classes. Some CRTs also
- * put architectural diagnostics (e.g. x86 denormal operands) in FE_ALL_EXCEPT.
+ * put architectural diagnostics (e.g. x86 denormal operands) in GMATH_TEST_EXCEPTIONS.
  * Observe exactly the corpus contract, with exact equality for every class. */
 #define LS_STANDARD_EXCEPTIONS \
   (FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW | FE_UNDERFLOW | FE_INEXACT)
@@ -117,7 +118,7 @@ static int ls_selected(uint64_t raw, int64_t n, unsigned width,
 static int ls_call(uint64_t raw, int64_t n, uint64_t result, unsigned flags,
                    unsigned width, int mode, int seed, int error,
                    uint64_t * hash) {
-  if (!ls_eligible(n) || fesetround(mode) || feclearexcept(FE_ALL_EXCEPT) ||
+  if (!ls_eligible(n) || fesetround(mode) || feclearexcept(GMATH_TEST_EXCEPTIONS) ||
       feraiseexcept(seed)) {
     return 1;
   }

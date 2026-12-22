@@ -22,9 +22,9 @@ static int a64_observe(uint64_t input, uint64_t expected, unsigned flags,
   for (unsigned i = 0; i < 5; ++i) {
     if (subset & (1u << i)) {seed |= kinds[i];}
   }
-  if (fesetround(mode) || feclearexcept(FE_ALL_EXCEPT) || feraiseexcept(seed)) {goto done;}
+  if (fesetround(mode) || feclearexcept(GMATH_TEST_EXCEPTIONS) || feraiseexcept(seed)) {goto done;}
   {
-    int incoming = fetestexcept(FE_ALL_EXCEPT);
+    int incoming = fetestexcept(GMATH_TEST_EXCEPTIONS);
     uint64_t controls = gmath_test_controls();
     double argument, result;
     uint64_t got;
@@ -32,7 +32,7 @@ static int a64_observe(uint64_t input, uint64_t expected, unsigned flags,
     errno = error;
     result = gmath_atan(argument);
     memcpy(&got, &result, sizeof got);
-    int observed = fetestexcept(FE_ALL_EXCEPT), got_errno = errno;
+    int observed = fetestexcept(GMATH_TEST_EXCEPTIONS), got_errno = errno;
     int got_mode = fegetround();
     uint64_t got_controls = gmath_test_controls();
     int want = incoming | ((flags & 1u) ? FE_INVALID : 0) |

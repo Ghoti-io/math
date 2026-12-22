@@ -21,6 +21,7 @@
  */
 
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include "corpus_hash.h"
 
 #include <cfenv>
@@ -70,7 +71,7 @@ const double kDenorm = std::numeric_limits<double>::denorm_min();
 #define EXPECT_BITS(got, want) EXPECT_TRUE(SameBits((got), (want)))
 
 struct Flags {
-  Flags() { std::feclearexcept(FE_ALL_EXCEPT); }
+  Flags() { std::feclearexcept(GMATH_TEST_EXCEPTIONS); }
   bool Raised(int f) const { return std::fetestexcept(f) != 0; }
 };
 
@@ -565,13 +566,13 @@ TEST(Basic, RoundingFunctionsRaiseNothingButInvalidForASignallingNaN) {
       Flags fl;
       volatile double x = 2.5;
       (void)f(x);
-      EXPECT_FALSE(fl.Raised(FE_ALL_EXCEPT));
+      EXPECT_FALSE(fl.Raised(GMATH_TEST_EXCEPTIONS));
     }
     {
       Flags fl;
       volatile double x = -0.3;
       (void)f(x);
-      EXPECT_FALSE(fl.Raised(FE_ALL_EXCEPT));
+      EXPECT_FALSE(fl.Raised(GMATH_TEST_EXCEPTIONS));
     }
     {
       Flags fl;
@@ -676,7 +677,7 @@ TEST(Basic, ScalbnSpecialValuesAndExceptions) {
     Flags fl;
     volatile double x = 3.0;
     (void)gmath_scalbn(x, 5);
-    EXPECT_FALSE(fl.Raised(FE_ALL_EXCEPT));
+    EXPECT_FALSE(fl.Raised(GMATH_TEST_EXCEPTIONS));
   }
 }
 

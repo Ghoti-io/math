@@ -278,8 +278,12 @@ TEST_HELPER_OBJ := $(patsubst tests/%.cpp,$(OBJ_DIR)/tests/%.o,$(TEST_HELPER_SRC
 SELF_LIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(DEP_LIBS)
 
 ifeq ($(OS_NAME), Windows)
-TEST_LDFLAGS := -Wl,--wrap=__mingw_fprintf
+# MinGW's fesetenv leaves the SSE control register as the test set it; the
+# test programs link their own ahead of it (tests/windows_fenv.c).
+TEST_FENV_OBJ := $(OBJ_DIR)/tests/windows_fenv.o
+TEST_LDFLAGS := -Wl,--wrap=__mingw_fprintf $(TEST_FENV_OBJ)
 else
+TEST_FENV_OBJ :=
 TEST_LDFLAGS :=
 endif
 
@@ -362,10 +366,14 @@ $(OBJ_DIR)/tests/%.o: tests/unit/%.cpp $(FLAGS_STAMP) | $(LIBVER_GEN)
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) $(INCLUDE) -Itests -c $< -MMD -MP -MF $(@:.o=.d) -o $@
 
+$(OBJ_DIR)/tests/windows_fenv.o: tests/windows_fenv.c $(FLAGS_STAMP)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c $< -o $@
+
 define test-executable-rule
 TEST_OBJ_$1 := $(OBJ_DIR)/tests/$(basename $(notdir $1)).o
 
-$(APP_DIR)/$2$(EXE_EXTENSION): $$(TEST_OBJ_$1) $(TEST_HELPER_OBJ) \
+$(APP_DIR)/$2$(EXE_EXTENSION): $$(TEST_OBJ_$1) $(TEST_HELPER_OBJ) $(TEST_FENV_OBJ) \
 		$(APP_DIR)/$(STATIC_TARGET) | $(APP_DIR)/$(TARGET)
 	@mkdir -p $$(@D)
 	$(CXX) $(CXXFLAGS) -o $$@ $$(TEST_OBJ_$1) $(TEST_HELPER_OBJ) $(TEST_LINK_FLAGS) $(TEST_LDFLAGS) $(SELF_LIBRARY) $(DEP_LIBS) $(TESTFLAGS)

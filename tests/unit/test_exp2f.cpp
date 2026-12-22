@@ -3,6 +3,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include <ghoti.io/math/elementary.h>
 #include <algorithm>
 #include <cerrno>
@@ -400,11 +401,11 @@ TEST(Exp2f, CorpusIsWithinOneUlp) {
   for (const Entry & entry : entries) {
     float argument;
     std::memcpy(&argument, &entry.x, sizeof argument);
-    ASSERT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+    ASSERT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
     errno = 713;
     float (*volatile fn)(float) = gmath_exp2f;
     volatile float result = fn(argument);
-    int flags = std::fetestexcept(FE_ALL_EXCEPT);
+    int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
     int error_number = errno;
     int mode = std::fegetround();
     EXPECT_EQ(flags, RequiredFlags(entry.x)) << std::hex << entry.x;
@@ -529,14 +530,14 @@ void CheckExp2f(uint32_t input, uint32_t expected, int required,
   float x;
   std::memcpy(&x, &input, sizeof x);
   ASSERT_EQ(std::fesetround(mode), 0);
-  ASSERT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+  ASSERT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
   ASSERT_EQ(std::feraiseexcept(incoming), 0);
-  int actual_incoming = std::fetestexcept(FE_ALL_EXCEPT);
+  int actual_incoming = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno = 713;
   float (*volatile fn)(float) = gmath_exp2f;
   volatile float result = fn(x);
   int error = errno;
-  int flags = std::fetestexcept(FE_ALL_EXCEPT);
+  int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   int rounding = std::fegetround();
   EXPECT_EQ(Bits(result), expected) << std::hex << input;
   EXPECT_EQ(flags, required | actual_incoming) << std::hex << input;
@@ -573,11 +574,11 @@ TEST(Exp2f, DirectedHalfSeamsAndAdjacentWords) {
           uint32_t input = word + static_cast<uint32_t>(delta);
           float x = Float(input);
           int expected_flags = RequiredFlags(input);
-          ASSERT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+          ASSERT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
           errno = 713;
           float (*volatile fn)(float) = gmath_exp2f;
           volatile float result = fn(x);
-          int flags = std::fetestexcept(FE_ALL_EXCEPT);
+          int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
           int error = errno, actual_mode = std::fegetround();
           ASSERT_EQ(flags, expected_flags) << std::hex << input;
           ASSERT_EQ(error, 713);
@@ -606,7 +607,7 @@ TEST(Exp2f, ExactPowersAndRawSpecialState) {
   };
   for (int mode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
     for (int incoming : {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW,
-                         FE_UNDERFLOW, FE_INEXACT, FE_ALL_EXCEPT}) {
+                         FE_UNDERFLOW, FE_INEXACT, GMATH_TEST_EXCEPTIONS}) {
       for (const auto & c : cases) {
         // Non-nearest tiny values may choose a neighbor of one; only state
         // is promised there and is exercised separately below.
@@ -632,11 +633,11 @@ TEST(Exp2f, ReductionGridFlagsAndMonotonicity) {
     for (int n = -19199; n < 16384; ++n) {
       float x = static_cast<float>(n) * 0x1p-7f;
       int expected_flags = Exp2fPolicy(x);
-      ASSERT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+      ASSERT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
       errno = 713;
       float (*volatile fn)(float) = gmath_exp2f;
       volatile float result = fn(x);
-      int flags = std::fetestexcept(FE_ALL_EXCEPT);
+      int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
       int error = errno;
       int rounding = std::fegetround();
       ASSERT_EQ(flags, expected_flags) << "grid n=" << n;
@@ -663,12 +664,12 @@ TEST(Exp2f, FiniteRandomEnvironment) {
       if (a >= kInf) continue;
       float x = Float(state);
       int expected_flags = Exp2fPolicy(x);
-      ASSERT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+      ASSERT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
       ASSERT_EQ(std::feraiseexcept(FE_DIVBYZERO), 0);
       errno = 713;
       float (*volatile fn)(float) = gmath_exp2f;
       volatile float result = fn(x);
-      int flags = std::fetestexcept(FE_ALL_EXCEPT);
+      int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
       int error = errno;
       int rounding = std::fegetround();
       ASSERT_EQ(flags, expected_flags | FE_DIVBYZERO) << std::hex << state;

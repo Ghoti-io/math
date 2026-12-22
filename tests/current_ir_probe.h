@@ -5,6 +5,7 @@
 #ifndef GMATH_TEST_CURRENT_IR_PROBE_H
 #define GMATH_TEST_CURRENT_IR_PROBE_H
 #include "corpus_hash.h"
+#include "fp_controls.h"
 #include "current_ir_prior.h"
 #include <ghoti.io/math/basic.h>
 #include <errno.h>
@@ -135,8 +136,8 @@ static int cr_call(uint64_t input, uint64_t expected, unsigned flag,
   for (unsigned b = 0; b < 5; b++) {
     if (subset & (1 << b)) {seed |= flags[b];}
   }
-  if (fesetround(mode) || feclearexcept(FE_ALL_EXCEPT) || feraiseexcept(seed)) {return 1;}
-  int incoming = fetestexcept(FE_ALL_EXCEPT);
+  if (fesetround(mode) || feclearexcept(GMATH_TEST_EXCEPTIONS) || feraiseexcept(seed)) {return 1;}
+  int incoming = fetestexcept(GMATH_TEST_EXCEPTIONS);
   uint64_t controls = cr_controls(), got;
   errno = error;
   if (width == 64) {
@@ -176,7 +177,7 @@ static int cr_call(uint64_t input, uint64_t expected, unsigned flag,
       got = (uint64_t)fn(x);
     }
   }
-  int got_errno = errno, got_flags = fetestexcept(FE_ALL_EXCEPT), got_mode = fegetround();
+  int got_errno = errno, got_flags = fetestexcept(GMATH_TEST_EXCEPTIONS), got_mode = fegetround();
   int want = incoming | (flag == 1 ? FE_INVALID : flag == 2 ? FE_INEXACT : 0);
   if (cr_controls() != controls) {
     fprintf(stderr, "currentint control-state mismatch\n");return 1;

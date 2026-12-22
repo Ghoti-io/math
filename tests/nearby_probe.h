@@ -6,6 +6,7 @@
 #ifndef GMATH_TEST_NEARBY_PROBE_H
 #define GMATH_TEST_NEARBY_PROBE_H
 #include "corpus_hash.h"
+#include "fp_controls.h"
 #include <errno.h>
 #include <fenv.h>
 #include <ghoti.io/math/basic.h>
@@ -130,9 +131,9 @@ static int nb_call(uint64_t input, uint64_t expected, unsigned invalid,
   for (unsigned b = 0; b < 5; b++)
     if (subset & (1 << b))
       seed |= flags[b];
-  if (fesetround(mode) || feclearexcept(FE_ALL_EXCEPT) || feraiseexcept(seed))
+  if (fesetround(mode) || feclearexcept(GMATH_TEST_EXCEPTIONS) || feraiseexcept(seed))
     return 1;
-  int incoming = fetestexcept(FE_ALL_EXCEPT);
+  int incoming = fetestexcept(GMATH_TEST_EXCEPTIONS);
   uint64_t controls_before = nb_controls();
   errno = error;
   uint64_t got;
@@ -152,7 +153,7 @@ static int nb_call(uint64_t input, uint64_t expected, unsigned invalid,
     memcpy(&result, &y, 4);
     got = result;
   }
-  int got_errno = errno, got_flags = fetestexcept(FE_ALL_EXCEPT),
+  int got_errno = errno, got_flags = fetestexcept(GMATH_TEST_EXCEPTIONS),
       got_mode = fegetround();
   int want = incoming | (invalid ? FE_INVALID : 0);
   uint64_t controls_after = nb_controls();

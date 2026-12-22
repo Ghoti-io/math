@@ -39,40 +39,29 @@ uint64_t BitsOf(double d) {
   return u;
 }
 
-__extension__ typedef unsigned __int128 u128;
-
-// The correctly rounded square root of m in [1, 4), by the integer square root of its significand with a remainder.
+// The correctly rounded square root of m in [1, 4), digit by digit. The root of m 2^108 has 55 bits: 53 for the
+// result and two to round with, and the remainder says whether anything lies below them. No value exceeds 58 bits.
 double RefSqrt(double m) {
   uint64_t b = BitsOf(m);
-  uint64_t sig = (b & 0xfffffffffffffull) | (1ull << 52);
   int e = static_cast<int>((b >> 52) - 1023);  // 0 or 1
-  u128 N = static_cast<u128>(sig) << (58 + e);  // value m = sig 2^(e-52); sqrt(sig 2^e 2^58) = sqrt(m) 2^55
-  u128 rem = N, res = 0, bit = static_cast<u128>(1) << 126;
-  while (bit > N) {
-    bit >>= 2;
-  }
-  while (bit) {
-    if (rem >= res + bit) {
-      rem -= res + bit;
-      res = (res >> 1) + bit;
-    } else {
-      res >>= 1;
+  uint64_t radicand = ((b & 0xfffffffffffffull) | (1ull << 52)) << e;  // m 2^52
+  uint64_t rem = 0, res = 0;
+  for (int pair = 54; pair >= 0; pair--) {  // m 2^108 is the radicand followed by 28 pairs of zero bits
+    uint64_t next = pair >= 28 ? (radicand >> (2 * (pair - 28))) & 3 : 0;
+    rem = (rem << 2) | next;
+    uint64_t trial = (res << 2) | 1;
+    res <<= 1;
+    if (rem >= trial) {
+      rem -= trial;
+      res |= 1;
     }
-    bit >>= 2;
   }
-  int len = 0;
-  for (u128 t = res; t; t >>= 1) {
-    len++;
-  }
-  int drop = len - 53;
-  uint64_t q = static_cast<uint64_t>(res >> drop);
-  u128 low = res & ((static_cast<u128>(1) << drop) - 1);
-  u128 half = static_cast<u128>(1) << (drop - 1);
-  if (low > half || (low == half && (rem != 0 || (q & 1)))) {
+  uint64_t q = res >> 2;
+  uint64_t low = res & 3;
+  if (low == 3 || (low == 2 && (rem != 0 || (q & 1)))) {
     q++;
   }
-  // q * 2^drop / 2^55 is the root; a 53-bit q has the value q 2^-52 when len is 56
-  return std::ldexp(static_cast<double>(q), drop - 55);
+  return std::ldexp(static_cast<double>(q), -52);
 }
 
 struct Xorshift {

@@ -294,7 +294,7 @@ const double kMax = std::numeric_limits<double>::max();
 const double kDenorm = std::numeric_limits<double>::denorm_min();
 
 struct Flags {
-  Flags() { std::feclearexcept(FE_ALL_EXCEPT); }
+  Flags() { std::feclearexcept(GMATH_TEST_EXCEPTIONS); }
   bool Raised(int f) const { return std::fetestexcept(f) != 0; }
 };
 
@@ -1023,6 +1023,22 @@ TEST(Elementary, PairedDispatchAndSlowExpPreserveCallerState) {
     }
 }
 
+// The guard the tests rely on: a control that outlives it changes what the next test measures.
+TEST(Elementary, TheStateGuardRestoresEveryControl) {
+  const uint64_t before = gmath_test_controls();
+  for (unsigned profile = 0; profile < 3; ++profile) {
+    {
+      FenvGuard guard;
+      ASSERT_EQ(std::fesetround(FE_UPWARD), 0);
+      if (StateProfile(profile) && profile) {
+        EXPECT_NE(gmath_test_controls(), before);
+      }
+    }
+    EXPECT_EQ(gmath_test_controls(), before) << "profile " << profile;
+    EXPECT_EQ(std::fegetround(), FE_TONEAREST);
+  }
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
@@ -1084,15 +1100,15 @@ TEST(Elementary, Atan2RangeFlagsReflectFinalAngle) {
       double nx = sx < 0 ? -c.normal_x : c.normal_x;
       double expected = gmath_atan2(ny, nx);
       for (unsigned mask = 0; mask < 32; ++mask) {
-        ASSERT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+        ASSERT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
         int incoming = 0;
         for (unsigned bit = 0; bit < 5; ++bit) if (mask & (1u << bit)) incoming |= flag_bits[bit];
         ASSERT_EQ(std::feraiseexcept(incoming), 0);
-        int seeded = std::fetestexcept(FE_ALL_EXCEPT);
+        int seeded = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
         uint64_t controls = gmath_test_controls();
         errno = 47;
         double result = gmath_atan2(y, x);
-        int observed = std::fetestexcept(FE_ALL_EXCEPT);
+        int observed = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
         EXPECT_BITS(result, expected);
         EXPECT_EQ(observed & seeded, seeded);
         if (c.y > c.x || sx < 0) { EXPECT_NE(observed & FE_INEXACT, 0); }
@@ -1104,7 +1120,7 @@ TEST(Elementary, Atan2RangeFlagsReflectFinalAngle) {
       }
     }
     for (double y : {kDenorm, -kDenorm}) for (double x : {2.0, kMax}) {
-      ASSERT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+      ASSERT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
       double result = gmath_atan2(y, x);
       int flags = std::fetestexcept(FE_UNDERFLOW|FE_INEXACT);
       // Preserve the established quotient rounding and final sign attachment;

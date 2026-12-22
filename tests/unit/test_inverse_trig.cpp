@@ -2,6 +2,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include "../inverse_trig_probe.h"
 
 TEST(InverseTrig, IndependentFamilyCorpusAndCallerState) {
@@ -21,9 +22,9 @@ TEST(InverseTrig, AnalyticZerosEndpointsAndDomain) {
       const uint64_t expected32[2][6]={{0,UINT64_C(0x80000000),UINT64_C(0x3fc90fdb),UINT64_C(0xbfc90fdb),UINT64_C(0x7fc00000),UINT64_C(0x7fc00000)},
         {UINT64_C(0x3fc90fdb),UINT64_C(0x3fc90fdb),0,UINT64_C(0x40490fdb),UINT64_C(0x7fc00000),UINT64_C(0x7fc00000)}};
       for(unsigned i=0;i<6;++i) {
-        EXPECT_EQ(fesetround(FE_TONEAREST),0);EXPECT_EQ(feclearexcept(FE_ALL_EXCEPT),0);
+        EXPECT_EQ(fesetround(FE_TONEAREST),0);EXPECT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS),0);
         EXPECT_EQ(it_call(inputs[i],width,cosine),width==64?expected64[cosine][i]:expected32[cosine][i]);
-        EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT),it_flags(it_expected_flags(inputs[i],width,cosine)));
+        EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS),it_flags(it_expected_flags(inputs[i],width,cosine)));
       }
     }
   }

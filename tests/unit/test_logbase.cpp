@@ -6,6 +6,7 @@
  * environment. Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 
 #include <ghoti.io/math/elementary.h>
 
@@ -92,7 +93,7 @@ template <class U> void CheckSpecials(Number<U> (*fn)(Number<U>)) {
       inf | quiet | sign | 7, inf | quiet | (quiet - 1), inf | 1,
       inf | sign | 1, inf | (quiet - 1), inf | sign | (quiet - 1)};
   const int seeds[] = {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-      FE_INEXACT, FE_ALL_EXCEPT};
+      FE_INEXACT, GMATH_TEST_EXCEPTIONS};
   for (int seed : seeds) {
     for (U word : values) {
       U a = word & ~sign;
@@ -106,17 +107,17 @@ template <class U> void CheckSpecials(Number<U> (*fn)(Number<U>)) {
       else if (word == one) {
         expected = 0;
       }
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       if (seed != 0) {
         ASSERT_EQ(std::feraiseexcept(seed), 0);
       }
       int expected_flags =
-          std::fetestexcept(FE_ALL_EXCEPT) | SpecialFlags(word);
+          std::fetestexcept(GMATH_TEST_EXCEPTIONS) | SpecialFlags(word);
       errno = E2BIG;
       Number<U> result = fn(Value(word));
       int result_errno = errno;
       int result_mode = std::fegetround();
-      int result_flags = std::fetestexcept(FE_ALL_EXCEPT);
+      int result_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
       EXPECT_EQ(result_errno, E2BIG);
       EXPECT_EQ(result_mode, FE_TONEAREST);
       EXPECT_EQ(Bits<U>(result), expected) << std::hex << word;
@@ -213,12 +214,12 @@ TEST(Logbase, CorpusMeetsTheContract) {
     uint64_t worst_input = 0;
     size_t count = 0;
     for (const Entry & entry : Load(function.name)) {
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       errno = E2BIG;
       double result = function.fn(Value(entry.x));
       int result_errno = errno;
       int result_mode = std::fegetround();
-      int result_flags = std::fetestexcept(FE_ALL_EXCEPT);
+      int result_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
       EXPECT_EQ(result_errno, E2BIG);
       EXPECT_EQ(result_mode, FE_TONEAREST);
       uint64_t a = entry.x & ~Sign<uint64_t>();
@@ -286,21 +287,21 @@ TEST(Logbase, FiniteCallsPreserveExistingFlagsAndErrno) {
   Environment saved;
   ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
   const int seeds[] = {FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-      FE_INEXACT, FE_ALL_EXCEPT};
+      FE_INEXACT, GMATH_TEST_EXCEPTIONS};
   for (const Function & function : kFunctions) {
     double tiny = function.precision == 24
         ? static_cast<double>(std::numeric_limits<float>::denorm_min())
         : std::numeric_limits<double>::denorm_min();
     for (double input : {1.5, 10.0, tiny}) {
       for (int seed : seeds) {
-        std::feclearexcept(FE_ALL_EXCEPT);
+        std::feclearexcept(GMATH_TEST_EXCEPTIONS);
         ASSERT_EQ(std::feraiseexcept(seed), 0);
-        int incoming_flags = std::fetestexcept(FE_ALL_EXCEPT);
+        int incoming_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
         errno = E2BIG;
         double result = function.fn(input);
         int result_errno = errno;
         int result_mode = std::fegetround();
-        int result_flags = std::fetestexcept(FE_ALL_EXCEPT);
+        int result_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
         EXPECT_EQ(result_errno, E2BIG);
         EXPECT_EQ(result_mode, FE_TONEAREST);
         EXPECT_TRUE(std::isfinite(result));
@@ -316,24 +317,24 @@ TEST(Logbase, EveryBinaryPowerIsExactWithoutExceptions) {
   ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
   for (int exponent = -1074; exponent <= 1023; ++exponent) {
     double x = std::ldexp(1.0, exponent);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     errno = E2BIG;
     double result = gmath_log2(x);
     EXPECT_EQ(errno, E2BIG);
     EXPECT_EQ(
         Bits<uint64_t>(result), Bits<uint64_t>(static_cast<double>(exponent)));
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0) << exponent;
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0) << exponent;
     EXPECT_EQ(std::fegetround(), FE_TONEAREST);
   }
   for (int exponent = -149; exponent <= 127; ++exponent) {
     float x = std::ldexp(1.0f, exponent);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     errno = E2BIG;
     float result = gmath_log2f(x);
     EXPECT_EQ(errno, E2BIG);
     EXPECT_EQ(
         Bits<uint32_t>(result), Bits<uint32_t>(static_cast<float>(exponent)));
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0) << exponent;
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0) << exponent;
     EXPECT_EQ(std::fegetround(), FE_TONEAREST);
   }
 }
@@ -343,20 +344,20 @@ TEST(Logbase, RepresentableDecimalPowersAreExactWithoutExceptions) {
   ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
   double x = 1.0;
   for (int exponent = 0; exponent <= 22; ++exponent) {
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     errno = E2BIG;
     double result = gmath_log10(x);
     EXPECT_EQ(errno, E2BIG);
     EXPECT_EQ(
         Bits<uint64_t>(result), Bits<uint64_t>(static_cast<double>(exponent)));
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0) << exponent;
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0) << exponent;
     EXPECT_EQ(std::fegetround(), FE_TONEAREST);
     /* Its neighbors have an irrational logarithm: inexact, whatever it rounds to. */
     for (double neighbor : {std::nextafter(x, 0.0), std::nextafter(x, 1e300)}) {
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       volatile double inexact = gmath_log10(neighbor);
       (void)inexact;
-      EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), FE_INEXACT) << exponent;
+      EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), FE_INEXACT) << exponent;
     }
     x *= 10.0;
   }

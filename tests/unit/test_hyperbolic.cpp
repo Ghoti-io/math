@@ -2,6 +2,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include "../hyperbolic_probe.h"
 TEST(Hyperbolic, IndependentFamilyCorpusAndCallerState) {
   const char *root=std::getenv("GMATH_HYPERBOLIC_CORPUS_DIR");
@@ -18,9 +19,9 @@ TEST(Hyperbolic, AnalyticSpecialValuesAndFlagPriority) {
     for(unsigned kind=0;kind<3;++kind)for(unsigned i=0;i<8;++i) {
       uint64_t target=i<2?(kind==1?one:inputs[i]):i<4?
           (kind==2?one|(inputs[i]&sign):inf|(kind==1?0:inputs[i]&sign)):nan;
-      EXPECT_EQ(fesetround(FE_TONEAREST),0);EXPECT_EQ(feclearexcept(FE_ALL_EXCEPT),0);
+      EXPECT_EQ(fesetround(FE_TONEAREST),0);EXPECT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS),0);
       EXPECT_EQ(hp_call(inputs[i],width,kind),target);
-      EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT),hp_flags(flags[i]));
+      EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS),hp_flags(flags[i]));
     }
   }
   EXPECT_EQ(fesetenv(&saved),0);

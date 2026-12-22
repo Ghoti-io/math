@@ -7,6 +7,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 
 #include <ghoti.io/math/basic.h>
 
@@ -100,22 +101,22 @@ TEST(Remainder, CorpusIsExact) {
   ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
   for (const Row & row : Load("fmod")) {
     double x = Double(row.x), y = Double(row.y);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     double result = gmath_fmod(x, y);
     EXPECT_EQ(Bits(result), row.result) << std::hex << row.x << " " << row.y;
     if (Valid(x, y)) {
-      EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0);
+      EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
     }
   }
   for (const Row & row : Load("fmodf")) {
     float x = static_cast<float>(Double(row.x));
     float y = static_cast<float>(Double(row.y));
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     float result = gmath_fmodf(x, y);
     EXPECT_EQ(Bits(static_cast<double>(result)), row.result)
         << std::hex << row.x << " " << row.y;
     if (Valid(x, y)) {
-      EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0);
+      EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
     }
   }
 }
@@ -153,10 +154,10 @@ TEST(Remainder, SpecialValuesAndExceptions) {
       {s, s, kNaN, true},
   };
   for (const Case & c : cases) {
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     double result = gmath_fmod(Double(c.x), Double(c.y));
     EXPECT_EQ(Bits(result), c.result);
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), c.invalid ? FE_INVALID : 0);
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), c.invalid ? FE_INVALID : 0);
   }
   const uint32_t qf = kNaNf | 7, sf = 0x7f800001u, inff = 0x7f800000u;
   struct CaseF {
@@ -184,10 +185,10 @@ TEST(Remainder, SpecialValuesAndExceptions) {
       {sf, sf, kNaNf, true},
   };
   for (const CaseF & c : float_cases) {
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     float result = gmath_fmodf(Float(c.x), Float(c.y));
     EXPECT_EQ(Bits(result), c.result);
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), c.invalid ? FE_INVALID : 0);
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), c.invalid ? FE_INVALID : 0);
   }
 }
 
@@ -214,13 +215,13 @@ TEST(Remainder, ExistingFlagsAndErrnoArePreserved) {
       {q, sn, kNaN, true},
   };
   for (const Case & c : doubles) {
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     ASSERT_EQ(std::feraiseexcept(FE_DIVBYZERO), 0);
     errno = E2BIG;
     double result = gmath_fmod(Double(c.x), Double(c.y));
     EXPECT_EQ(errno, E2BIG);
     EXPECT_EQ(Bits(result), c.result);
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT),
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS),
         FE_DIVBYZERO | (c.invalid ? FE_INVALID : 0));
   }
   struct CaseF {
@@ -243,13 +244,13 @@ TEST(Remainder, ExistingFlagsAndErrnoArePreserved) {
       {qf, sf, kNaNf, true},
   };
   for (const CaseF & c : floats) {
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     ASSERT_EQ(std::feraiseexcept(FE_DIVBYZERO), 0);
     errno = E2BIG;
     float result = gmath_fmodf(Float(c.x), Float(c.y));
     EXPECT_EQ(errno, E2BIG);
     EXPECT_EQ(Bits(result), c.result);
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT),
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS),
         FE_DIVBYZERO | (c.invalid ? FE_INVALID : 0));
   }
 }
@@ -266,10 +267,10 @@ TEST(Remainder, EveryRoundingModePreservesExactResultsAndFlags) {
       if (!Valid(x, y)) {
         continue;
       }
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       double result = gmath_fmod(x, y);
       EXPECT_EQ(Bits(result), row.result) << "mode " << mode;
-      EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0);
+      EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
     }
     for (const Row & row : floats) {
       float x = static_cast<float>(Double(row.x));
@@ -277,11 +278,11 @@ TEST(Remainder, EveryRoundingModePreservesExactResultsAndFlags) {
       if (!Valid(x, y)) {
         continue;
       }
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       float result = gmath_fmodf(x, y);
       EXPECT_EQ(Bits(static_cast<double>(result)), row.result)
           << "mode " << mode;
-      EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0);
+      EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
     }
   }
 }

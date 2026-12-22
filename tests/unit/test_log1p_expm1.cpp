@@ -2,6 +2,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include "../log1p_expm1_probe.h"
 TEST(Log1pExpm1, IndependentFamilyCorpusAndCallerState) {
   const char *root=std::getenv("GMATH_LOG1P_EXPM1_CORPUS_DIR");
@@ -20,9 +21,9 @@ TEST(Log1pExpm1, AnalyticSpecialValuesAndFlagPriority) {
       const uint64_t exp_targets[]={0,sign,inf,sign|one,nan,nan,nan,nan,0};
       const unsigned exp_flags[]={0,0,0,0,0,0,1,1,2};
       for(unsigned i=0;i<(exponential?8u:9u);++i) {
-        EXPECT_EQ(fesetround(FE_TONEAREST),0);EXPECT_EQ(feclearexcept(FE_ALL_EXCEPT),0);
+        EXPECT_EQ(fesetround(FE_TONEAREST),0);EXPECT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS),0);
         EXPECT_EQ(pe_call(inputs[i],width,exponential),exponential?exp_targets[i]:log_targets[i]);
-        EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT),pe_flags(exponential?exp_flags[i]:log_flags[i]));
+        EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS),pe_flags(exponential?exp_flags[i]:log_flags[i]));
       }
     }
   }

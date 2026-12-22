@@ -3,6 +3,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include <ghoti.io/math/elementary.h>
 #include <algorithm>
 #include <array>
@@ -348,10 +349,10 @@ bool WithinOneUlp(float y,const Entry & e) {
 }
 uint32_t Check(uint32_t y,uint32_t x,uint32_t expected,int mode,int seed=0,bool exact=true) {
   float a,b;std::memcpy(&a,&y,sizeof a);std::memcpy(&b,&x,sizeof b);
-  EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(FE_ALL_EXCEPT),0);
-  EXPECT_EQ(std::feraiseexcept(seed),0);int incoming=std::fetestexcept(FE_ALL_EXCEPT);
+  EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS),0);
+  EXPECT_EQ(std::feraiseexcept(seed),0);int incoming=std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno=713;float (*volatile fn)(float,float)=gmath_atan2f;volatile float r=fn(a,b);
-  int error=errno,flags=std::fetestexcept(FE_ALL_EXCEPT),rounding=std::fegetround();
+  int error=errno,flags=std::fetestexcept(GMATH_TEST_EXCEPTIONS),rounding=std::fegetround();
   uint32_t bits=Bits(r),special;
   if (exact || SpecialResult(y,x,&special) || Tiny(y,x)) EXPECT_EQ(bits,expected)<<std::hex<<y<<","<<x;
   else {
@@ -385,7 +386,7 @@ TEST(Atan2f, ExactSpecialsAndState) {
   Environment saved;const uint32_t words[]={0,kSign,1,kSign|1,0x007fffff,0x00800000,kOne,kOne|kSign,
       kInf-1,kInf,kInf|kSign,kNaN,kNaN|7,kNaN|kSign|7,kInf|1,kInf|kSign|1};
   for (int mode:{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO})
-    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,FE_ALL_EXCEPT})
+    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,GMATH_TEST_EXCEPTIONS})
       for (uint32_t y:words) for (uint32_t x:words) {
         uint32_t expected;if (SpecialResult(y,x,&expected)) Check(y,x,expected,mode,seed);
       }
@@ -396,7 +397,7 @@ TEST(Atan2f, TinyMidpointsAndEqualMagnitudeConstants) {
       {0x00ffffff,0x40000000,0x007fffff,0x3f000000},{1,kInf-1,0,0},
       {kOne,kOne,0x3f490fdb,0xbebbbd2e}};
   for (int mode:{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO})
-    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,FE_ALL_EXCEPT})
+    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,GMATH_TEST_EXCEPTIONS})
       for (const auto & e:cases) for (uint32_t sy:{0u,kSign}) Check(e.y|sy,e.x,e.result|sy,mode,seed);
 }
 TEST(Atan2f, PairParserMetadataAndSemanticCertificates) {

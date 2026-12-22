@@ -5,6 +5,7 @@
 #ifndef GMATH_CBRTF_PROBE_H
 #define GMATH_CBRTF_PROBE_H
 #include <ghoti.io/math/elementary.h>
+#include "fp_controls.h"
 #include <errno.h>
 #include <fenv.h>
 #include <inttypes.h>
@@ -82,10 +83,10 @@ static int cf_call_with(float (*target_function)(float),const char *role,uint32_
   *output=0;
   const int flags[]={FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT};int incoming=0;
   for (int j=0;j<5;j++) if (subset&(1<<j)) incoming|=flags[j];
-  if (fesetround(mode)||feclearexcept(FE_ALL_EXCEPT)||feraiseexcept(incoming)) return 0;
-  incoming=fetestexcept(FE_ALL_EXCEPT);errno=error_seed;
+  if (fesetround(mode)||feclearexcept(GMATH_TEST_EXCEPTIONS)||feraiseexcept(incoming)) return 0;
+  incoming=fetestexcept(GMATH_TEST_EXCEPTIONS);errno=error_seed;
   float x;memcpy(&x,&input,4);float (*volatile function)(float)=target_function;
-  float result=function(x);int actual_errno=errno,actual_flags=fetestexcept(FE_ALL_EXCEPT),actual_mode=fegetround();
+  float result=function(x);int actual_errno=errno,actual_flags=fetestexcept(GMATH_TEST_EXCEPTIONS),actual_mode=fegetround();
   *output=cf_bits(result);
   int ok=actual_errno==error_seed&&actual_mode==mode&&actual_flags==(incoming|cf_required(input));
   if (!ok) fprintf(stderr,"cbrtf %s state input%08" PRIx32 " mode%d subset%d result%08" PRIx32 " flags%x expected%x errno%d/%d mode%d/%d\n",

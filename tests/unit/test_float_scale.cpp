@@ -3,6 +3,7 @@
  * contracts. Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include <array>
 #include <cerrno>
 #include <cfenv>
@@ -231,9 +232,9 @@ bool Check(const Entry & e, unsigned kind, int mode, int seed) {
   float x = Value(e.w[0]);
   int n = Signed(e.w[1]);
   EXPECT_EQ(std::fesetround(mode), 0);
-  EXPECT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+  EXPECT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
   EXPECT_EQ(std::feraiseexcept(seed), 0);
-  int incoming = std::fetestexcept(FE_ALL_EXCEPT);
+  int incoming = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno = 739;
   float output = 0;
   int exponent = 12345, integer = 0;
@@ -250,7 +251,7 @@ bool Check(const Entry & e, unsigned kind, int mode, int seed) {
     int (*volatile fn)(float) = gmath_ilogbf;
     integer = fn(x);
   }
-  int error = errno, flags = std::fetestexcept(FE_ALL_EXCEPT),
+  int error = errno, flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS),
       rounding = std::fegetround();
   uint32_t result = kind == 4 ? static_cast<uint32_t>(integer) : Bits(output);
   uint32_t expected = kind < 2 ? e.w[2] : (kind < 4 ? e.w[4] : e.w[7]);
@@ -305,7 +306,7 @@ TEST(FloatScale, RawBoundaryIncomingState) {
     }
     for (int mode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
       for (int seed : {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-                       FE_INEXACT, FE_ALL_EXCEPT}) {
+                       FE_INEXACT, GMATH_TEST_EXCEPTIONS}) {
         for (unsigned kind = 0; kind < 5; ++kind) {
           if (!Check(e, kind, mode, seed)) {
             return;

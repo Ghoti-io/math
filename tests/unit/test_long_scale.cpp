@@ -2,6 +2,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "../long_scale_probe.h"
+#include "fp_controls.h"
 #include "test_helpers.h"
 #include <chrono>
 #include <filesystem>
@@ -97,13 +98,13 @@ TEST(LongScale, RestoresEnvironmentAfterLateMalformedRow) {
     file.close();
     for (bool malformed : {false, true}) {
       ASSERT_EQ(fesetround(FE_DOWNWARD), 0);
-      ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+      ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
       ASSERT_EQ(feraiseexcept(FE_INVALID | FE_DIVBYZERO), 0);
-      int incoming = fetestexcept(FE_ALL_EXCEPT);
+      int incoming = fetestexcept(GMATH_TEST_EXCEPTIONS);
       errno = 739;
       int status =
           ls_probe(malformed ? path.string().c_str() : valid.c_str(), width, 0);
-      int got_errno = errno, flags = fetestexcept(FE_ALL_EXCEPT),
+      int got_errno = errno, flags = fetestexcept(GMATH_TEST_EXCEPTIONS),
           mode = fegetround();
       EXPECT_EQ(status, malformed ? 1 : 0);
       EXPECT_EQ(got_errno, 739);

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-3.0-only
  * Copyright (C) 2026 Corey Pennycuff */
 #include "../long_double_native.h"
+#include "fp_controls.h"
 #include "test_helpers.h"
 #include <cstdlib>
 TEST(LongDouble, NativeFormatCorpus) {
@@ -32,13 +33,13 @@ TEST(LongDouble, ExactBeyondDoubleAndPointerRules) {
 TEST(LongDouble, FixedRoundingPolicies) {
   fenv_t saved;ASSERT_EQ(fegetenv(&saved),0);
   for(int mode : {FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO}) {
-    ASSERT_EQ(fesetround(mode),0);ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT),0);
+    ASSERT_EQ(fesetround(mode),0);ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS),0);
     EXPECT_EQ(gmath_floorl(1.75L),1.0L);EXPECT_EQ(gmath_floorl(-1.75L),-2.0L);
     EXPECT_EQ(gmath_ceill(1.75L),2.0L);EXPECT_EQ(gmath_ceill(-1.75L),-1.0L);
     EXPECT_EQ(gmath_truncl(1.75L),1.0L);EXPECT_EQ(gmath_truncl(-1.75L),-1.0L);
     EXPECT_EQ(gmath_roundl(2.5L),3.0L);EXPECT_EQ(gmath_roundl(-2.5L),-3.0L);
     EXPECT_EQ(gmath_rintl(2.5L),2.0L);EXPECT_EQ(gmath_rintl(3.5L),4.0L);
-    EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT),0);
+    EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS),0);
   }
   EXPECT_EQ(fesetenv(&saved),0);
 }

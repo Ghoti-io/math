@@ -3,6 +3,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include <ghoti.io/math/elementary.h>
 #include <algorithm>
 #include <array>
@@ -362,10 +363,10 @@ bool WithinOneUlp(float y,const Entry & e) {
 }
 uint32_t Check(uint32_t x,uint32_t y,uint32_t expected,int mode,int seed=0) {
   float a,b;std::memcpy(&a,&x,sizeof a);std::memcpy(&b,&y,sizeof b);
-  EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(FE_ALL_EXCEPT),0);
-  EXPECT_EQ(std::feraiseexcept(seed),0);int incoming=std::fetestexcept(FE_ALL_EXCEPT);
+  EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS),0);
+  EXPECT_EQ(std::feraiseexcept(seed),0);int incoming=std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno=713;float (*volatile fn)(float,float)=gmath_hypotf;volatile float r=fn(a,b);
-  int error=errno,flags=std::fetestexcept(FE_ALL_EXCEPT),rounding=std::fegetround();
+  int error=errno,flags=std::fetestexcept(GMATH_TEST_EXCEPTIONS),rounding=std::fegetround();
   uint32_t bits=Bits(r);
   EXPECT_EQ(bits,expected)<<std::hex<<x<<","<<y;
   EXPECT_EQ(flags,RequiredFlags(x,y,expected)|incoming)<<std::hex<<x<<","<<y;
@@ -400,7 +401,7 @@ TEST(Hypotf, ExactSpecialsAndState) {
   const uint32_t words[]={0,kSign,1,kSign|1,0x007fffff,0x00800000,kOne,kOne|kSign,
       kInf-1,kInf,kInf|kSign,kNaN,kNaN|7,kNaN|kSign|7,kInf|1,kInf|kSign|1};
   for (int mode:{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO})
-    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,FE_ALL_EXCEPT})
+    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,GMATH_TEST_EXCEPTIONS})
       for (uint32_t x:words) for (uint32_t y:words) {
         uint32_t expected;if (SpecialResult(x,y,&expected)) Check(x,y,expected,mode,seed);
       }
@@ -413,7 +414,7 @@ TEST(Hypotf, ExactTriplesTinyCarryAndOverflowTie) {
       {0x4c3eb25c,0x461c3c00,0x4c3eb25c,0x3e800000},
       {0x7e0420f5,0x7f7ddc25,0x7f7fffff,0x3e800000}};
   for (int mode:{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO})
-    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,FE_ALL_EXCEPT})
+    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,GMATH_TEST_EXCEPTIONS})
       for (const auto & e:cases) for (uint32_t sx:{0u,kSign}) for (uint32_t sy:{0u,kSign}) {
         Check(e.x|sx,e.y|sy,e.result,mode,seed);Check(e.y|sy,e.x|sx,e.result,mode,seed);
       }

@@ -77,7 +77,7 @@ static int ldsc_corpus(const char *directory,int print) {
     ++populations[index];literals[index]=ldsc_hash_row(literals[index],v);
     if(v[0]!=LDN_FORMAT)continue;
     const int modes[4]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
-    if(fesetround(modes[v[6]])||feclearexcept(FE_ALL_EXCEPT)){status=1;break;}
+    if(fesetround(modes[v[6]])||feclearexcept(GMATH_TEST_EXCEPTIONS)){status=1;break;}
 #if defined(__x86_64__) || defined(__i386__)
     unsigned short cw;unsigned mx;
     __asm__ volatile("fnstcw %0":"=m"(cw));cw=(unsigned short)((cw&~0x300u)|(v[7]<<8));__asm__ volatile("fldcw %0"::"m"(cw));
@@ -91,7 +91,7 @@ static int ldsc_corpus(const char *directory,int print) {
     if(inc)feraiseexcept(((inc&1)?FE_INVALID:0)|((inc&2)?FE_DIVBYZERO:0)|((inc&4)?FE_INEXACT:0)|((inc&8)?FE_UNDERFLOW:0)|((inc&16)?FE_OVERFLOW:0));
     uint64_t control=gmath_test_controls();int mode=fegetround();errno=173;
     ldn_raw a={v[2],v[3]},b={v[4],v[5]},got=ldsc_call((unsigned)v[1],a,b,n);int err=errno;
-    int f=fetestexcept(FE_ALL_EXCEPT);
+    int f=fetestexcept(GMATH_TEST_EXCEPTIONS);
     unsigned flags=((f&FE_INVALID)?1u:0u)|((f&FE_DIVBYZERO)?2u:0u)|((f&FE_INEXACT)?4u:0u)|((f&FE_UNDERFLOW)?8u:0u)|((f&FE_OVERFLOW)?16u:0u);
     if(got.hi!=v[10]||got.lo!=v[11]||flags!=v[12]||err!=173||mode!=fegetround()||control!=gmath_test_controls()) {fprintf(stderr,"long-double scale native corpus: row %lu rejected\n",count);status=1;break;}
     v[10]=got.hi;v[11]=got.lo;v[12]=flags;hash=ldsc_hash_row(hash,v);++count;

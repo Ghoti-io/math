@@ -13,6 +13,7 @@
  */
 
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include "corpus_hash.h"
 
 #include <cfenv>
@@ -237,7 +238,7 @@ TEST(Trig, NonFiniteGivesTheSameQuietNan) {
 TEST(Trig, InfinityRaisesInvalid) {
   const double inf = std::numeric_limits<double>::infinity();
   for (Fn f : {gmath_sin, gmath_cos, gmath_tan}) {
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     volatile double y = f(inf);
     (void)y;
     EXPECT_TRUE(std::fetestexcept(FE_INVALID));
@@ -248,7 +249,7 @@ TEST(Trig, FlagsNextToZeroAreThoseOfTheRounding) {
   const int all = FE_INEXACT | FE_UNDERFLOW | FE_OVERFLOW | FE_INVALID | FE_DIVBYZERO;
   auto flags = [&](Fn f, double x) {
     volatile double arg = x;
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     volatile double y = f(arg);
     (void)y;
     return std::fetestexcept(all);

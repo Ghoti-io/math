@@ -296,7 +296,7 @@ static int remaining_probe(const char * directory, int emit, int hashes) {
     uint64_t x = row.x, y = row.y, z = row.z, target = row.target;
     int64_t lo = row.low, hi = row.high;
     const char * name = rp_names[fn];
-    if (fesetround(modes[mode]) || feclearexcept(FE_ALL_EXCEPT)) {
+    if (fesetround(modes[mode]) || feclearexcept(GMATH_TEST_EXCEPTIONS)) {
       status = 1;
       break;
     }
@@ -304,7 +304,7 @@ static int remaining_probe(const char * directory, int emit, int hashes) {
     uint64_t controls = gmath_test_controls();
     uint64_t result = rp_call(fn, x, y, z);
     int observed_errno = errno, observed_mode = fegetround();
-    unsigned flags = rp_flags(fetestexcept(FE_ALL_EXCEPT));
+    unsigned flags = rp_flags(fetestexcept(GMATH_TEST_EXCEPTIONS));
     unsigned expected = rp_expected(required), permitted = rp_expected(allowed);
     const char * stage = "accuracy";
     int bad = 0;
@@ -368,17 +368,17 @@ static int remaining_probe(const char * directory, int emit, int hashes) {
               ((subset & 4) ? FE_UNDERFLOW : 0) |
               ((subset & 8) ? FE_OVERFLOW : 0) |
               ((subset & 16) ? FE_DIVBYZERO : 0);
-          if (fesetround(modes[m]) || feclearexcept(FE_ALL_EXCEPT) ||
+          if (fesetround(modes[m]) || feclearexcept(GMATH_TEST_EXCEPTIONS) ||
               feraiseexcept(incoming)) {
             status = 1;
             break;
           }
-          unsigned seeded = rp_flags(fetestexcept(FE_ALL_EXCEPT));
+          unsigned seeded = rp_flags(fetestexcept(GMATH_TEST_EXCEPTIONS));
           uint64_t state_controls = gmath_test_controls();
           errno = 991;
           ++state_calls;
           uint64_t again = rp_call(fn, x, y, z);
-          unsigned state_flags = rp_flags(fetestexcept(FE_ALL_EXCEPT));
+          unsigned state_flags = rp_flags(fetestexcept(GMATH_TEST_EXCEPTIONS));
           if ((state_flags & (required | seeded)) != (required | seeded) ||
               (state_flags & ~(allowed | seeded)) || errno != 991 ||
               fegetround() != modes[m] ||

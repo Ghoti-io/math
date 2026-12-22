@@ -78,7 +78,7 @@ static int ld9_corpus(const char *directory,int print) {
     }
     if(v[0]!=LDN_FORMAT || ((v[1]==0||v[1]==2)&&v[11]!=sizeof(long)*CHAR_BIT))continue;
     const int modes[4]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
-    if(fesetround(modes[v[8]])||feclearexcept(FE_ALL_EXCEPT)){status=1;break;}
+    if(fesetround(modes[v[8]])||feclearexcept(GMATH_TEST_EXCEPTIONS)){status=1;break;}
 #if defined(__x86_64__) || defined(__i386__)
     unsigned short cw;__asm__ volatile("fnstcw %0":"=m"(cw));
     cw=(unsigned short)((cw&~0x300u)|(v[9]<<8));__asm__ volatile("fldcw %0"::"m"(cw));
@@ -88,12 +88,12 @@ static int ld9_corpus(const char *directory,int print) {
 #endif
 #endif
     unsigned inc=(unsigned)v[10];if(inc)feraiseexcept(((inc&1)?FE_INVALID:0)|((inc&2)?FE_DIVBYZERO:0)|((inc&4)?FE_INEXACT:0)|((inc&8)?FE_UNDERFLOW:0)|((inc&16)?FE_OVERFLOW:0));
-    int before=fetestexcept(FE_ALL_EXCEPT);uint64_t controls=gmath_test_controls();int mode=fegetround();errno=173;
+    int before=fetestexcept(GMATH_TEST_EXCEPTIONS);uint64_t controls=gmath_test_controls();int mode=fegetround();errno=173;
     unsigned incoming=((before&FE_INVALID)?1u:0u)|((before&FE_DIVBYZERO)?2u:0u)|((before&FE_INEXACT)?4u:0u)|((before&FE_UNDERFLOW)?8u:0u)|((before&FE_OVERFLOW)?16u:0u);
     if((!inc && incoming) || (incoming&inc)!=inc) {fprintf(stderr,"long-double nine: invalid pre-call seed state\n");status=1;break;}
     ldn_raw a={v[2],v[3]},b={v[4],v[5]},c={v[6],v[7]};uint64_t integer=0,q=0;
     ldn_raw r=ld9_call((unsigned)v[1],a,b,c,&integer,&q);int err=errno;
-    int flags=fetestexcept(FE_ALL_EXCEPT);
+    int flags=fetestexcept(GMATH_TEST_EXCEPTIONS);
     unsigned actual=((flags&FE_INVALID)?1u:0u)|((flags&FE_DIVBYZERO)?2u:0u)|((flags&FE_INEXACT)?4u:0u)|((flags&FE_UNDERFLOW)?8u:0u)|((flags&FE_OVERFLOW)?16u:0u);
 
     /* Some targets merge flags while seeding. Compare the actual entry union. */

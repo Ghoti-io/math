@@ -3,6 +3,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include <ghoti.io/math/basic.h>
 #include <array>
 #include <cerrno>
@@ -77,8 +78,8 @@ void Check(const Entry & e,unsigned width,int mode,int seed,bool wide) {
   double d=0;float f=0;
   if (width==64) std::memcpy(&d,&e.input,8);
   else {uint32_t raw=static_cast<uint32_t>(e.input);std::memcpy(&f,&raw,4);}
-  EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(FE_ALL_EXCEPT),0);EXPECT_EQ(std::feraiseexcept(seed),0);
-  int incoming=std::fetestexcept(FE_ALL_EXCEPT);errno=727;
+  EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS),0);EXPECT_EQ(std::feraiseexcept(seed),0);
+  int incoming=std::fetestexcept(GMATH_TEST_EXCEPTIONS);errno=727;
   int64_t result;
   if (wide) {
     if (width==64) {long long (*volatile fn)(double)=gmath_llround;result=fn(d);}
@@ -87,7 +88,7 @@ void Check(const Entry & e,unsigned width,int mode,int seed,bool wide) {
     if (width==64) {long (*volatile fn)(double)=gmath_lround;result=fn(d);}
     else {long (*volatile fn)(float)=gmath_lroundf;result=fn(f);}
   }
-  int error=errno,flags=std::fetestexcept(FE_ALL_EXCEPT),rounding=std::fegetround();
+  int error=errno,flags=std::fetestexcept(GMATH_TEST_EXCEPTIONS),rounding=std::fegetround();
   bool use64=wide||LONG_MAX==INT64_MAX;int invalid=use64?e.invalid64:e.invalid32;
   EXPECT_EQ(result,use64?e.result64:e.result32)<<std::hex<<e.input;
   EXPECT_EQ(flags,incoming|(invalid?FE_INVALID:0))<<std::hex<<e.input;
@@ -124,7 +125,7 @@ TEST(IntegerRound, IncomingFlagsAndRawSpecials) {
     {0x7ff8000000000000ull,INT32_MIN,INT64_MIN,1,1},
     {0xfff8000000000007ull,INT32_MIN,INT64_MIN,1,1}};
   for (const auto & e:cases) for (int mode:{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO})
-    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,FE_ALL_EXCEPT})
+    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,GMATH_TEST_EXCEPTIONS})
       for (bool wide:{false,true}) Check(e,64,mode,seed,wide);
   const Entry floats[]={{1,0,0,0,0},{0x80000001,0,0,0,0},{0x3f000000,1,1,0,0},
     {0xbf000000,-1,-1,0,0},{0x4f000000,INT32_MIN,2147483648ll,1,0},
@@ -132,7 +133,7 @@ TEST(IntegerRound, IncomingFlagsAndRawSpecials) {
     {0xdf000000,INT32_MIN,INT64_MIN,1,0},{0x7f800001,INT32_MIN,INT64_MIN,1,1},
     {0xffc00007,INT32_MIN,INT64_MIN,1,1}};
   for (const auto & e:floats) for (int mode:{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO})
-    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,FE_ALL_EXCEPT})
+    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,GMATH_TEST_EXCEPTIONS})
       for (bool wide:{false,true}) Check(e,32,mode,seed,wide);
 }
 TEST(IntegerRound, ParserRejectsBrokenReferences) {

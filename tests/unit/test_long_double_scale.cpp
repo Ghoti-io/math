@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-3.0-only
  * Copyright (C) 2026 Corey Pennycuff */
 #include "../long_double_scale_native.h"
+#include "fp_controls.h"
 #include "test_helpers.h"
 #include <cstdlib>
 TEST(LongDoubleScale, LiteralNativeCorpus) {
@@ -12,7 +13,7 @@ TEST(LongDoubleScale, ActualExponentExtremes) {
   for(int mode:{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO}) {
     ASSERT_EQ(fesetround(mode),0);
     for(int sign:{0,1}) for(long n:{LONG_MIN,LONG_MAX}) {
-      ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT),0);errno=173;
+      ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS),0);errno=173;
       long double r=gmath_scalblnl(sign?-1.0L:1.0L,n);
       long double expected=n<0?(sign?-0.0L:0.0L):(sign?-__builtin_infl():__builtin_infl());
       ldn_raw got=ldn_load(&r),want=ldn_load(&expected);

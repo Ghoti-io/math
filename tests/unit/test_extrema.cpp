@@ -5,6 +5,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 
 #include <ghoti.io/math/basic.h>
 
@@ -116,17 +117,17 @@ void CheckSpecials(
     for (U y : values) {
       U expected = Expected(x, y, minimum);
       int flags = Signaling(x) || Signaling(y) ? FE_INVALID : 0;
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       if (incoming_flags != 0) {
         ASSERT_EQ(std::feraiseexcept(incoming_flags), 0);
       }
       // Raising overflow/underflow can also set inexact on some targets.
-      flags |= std::fetestexcept(FE_ALL_EXCEPT);
+      flags |= std::fetestexcept(GMATH_TEST_EXCEPTIONS);
       errno = E2BIG;
       Number<U> result = fn(Value(x), Value(y));
       int returned_errno = errno;
       int returned_mode = std::fegetround();
-      int returned_flags = std::fetestexcept(FE_ALL_EXCEPT);
+      int returned_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
       EXPECT_EQ(returned_errno, E2BIG);
       EXPECT_EQ(returned_mode, incoming_mode);
       EXPECT_EQ(Bits<U>(result), expected)
@@ -180,7 +181,7 @@ void CheckCorpus() {
   const int incoming_mode = std::fegetround();
   for (const DoubleFn & function : kDoubles) {
     for (const Row & row : Load(function.name)) {
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       errno = E2BIG;
       double result = function.fn(Value(row.x), Value(row.y));
       EXPECT_EQ(errno, E2BIG);
@@ -188,21 +189,21 @@ void CheckCorpus() {
       EXPECT_EQ(Bits<uint64_t>(result), row.result)
           << function.name << " " << std::hex << row.x << " " << row.y;
       int flags = Signaling(row.x) || Signaling(row.y) ? FE_INVALID : 0;
-      EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), flags);
+      EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), flags);
     }
   }
   for (const FloatFn & function : kFloats) {
     for (const Row & row : Load(function.name)) {
       float x = static_cast<float>(Value(row.x));
       float y = static_cast<float>(Value(row.y));
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       errno = E2BIG;
       float result = function.fn(x, y);
       EXPECT_EQ(errno, E2BIG);
       EXPECT_EQ(std::fegetround(), incoming_mode);
       EXPECT_EQ(Bits<uint64_t>(static_cast<double>(result)), row.result)
           << function.name << " " << std::hex << row.x << " " << row.y;
-      EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0);
+      EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
     }
   }
 }
@@ -229,7 +230,7 @@ TEST(Extrema, RawSpecialValuesAndExceptions) {
 TEST(Extrema, ExistingFlagsAndErrnoArePreserved) {
   Environment saved;
   const int flags[] = {FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-      FE_INEXACT, FE_ALL_EXCEPT};
+      FE_INEXACT, GMATH_TEST_EXCEPTIONS};
   for (int mode : {FE_TONEAREST, FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO}) {
     ASSERT_EQ(std::fesetround(mode), 0);
     for (int incoming : flags) {

@@ -5,6 +5,7 @@
 #ifndef GMATH_IEEE_REMAINDER_PROBE_H
 #define GMATH_IEEE_REMAINDER_PROBE_H
 #include <ghoti.io/math/basic.h>
+#include "fp_controls.h"
 #include <errno.h>
 #include <fenv.h>
 #include <inttypes.h>
@@ -43,8 +44,8 @@ static int ir_call(ir_row row,unsigned width,int mode,int subset,int error,int k
  *output=0;*quotient=0;
  const int flags[5]={FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT};int incoming=0;
  for(int i=0;i<5;i++)if(subset&(1<<i))incoming|=flags[i];
- if(fesetround(mode)||feclearexcept(FE_ALL_EXCEPT)||feraiseexcept(incoming))return 0;
- incoming=fetestexcept(FE_ALL_EXCEPT);errno=error;int q=INT_MIN;
+ if(fesetround(mode)||feclearexcept(GMATH_TEST_EXCEPTIONS)||feraiseexcept(incoming))return 0;
+ incoming=fetestexcept(GMATH_TEST_EXCEPTIONS);errno=error;int q=INT_MIN;
  if(width==64) {
   double x,y,r;memcpy(&x,&row.x,8);memcpy(&y,&row.y,8);
   r=kind==0?gmath_remainder(x,y):gmath_remquo(x,y,kind==1?&q:NULL);
@@ -54,14 +55,14 @@ static int ir_call(ir_row row,unsigned width,int mode,int subset,int error,int k
   r=kind==0?gmath_remainderf(x,y):gmath_remquof(x,y,kind==1?&q:NULL);
   memcpy(&v,&r,4);*output=v;
  }
- int actual_errno=errno,actual_flags=fetestexcept(FE_ALL_EXCEPT),actual_mode=fegetround();
+ int actual_errno=errno,actual_flags=fetestexcept(GMATH_TEST_EXCEPTIONS),actual_mode=fegetround();
  if(kind==1)*quotient=q;
  int ok=*output==row.r&&(kind!=1||q==row.q)&&actual_errno==error&&actual_flags==(incoming|(row.invalid?FE_INVALID:0))&&actual_mode==mode;
 #ifdef GMATH_IEEE_REMAINDER_PRIOR
  if(ok) {
   int prior_q=INT_MIN;uint64_t prior_output=0;
-  if(fesetround(mode)||feclearexcept(FE_ALL_EXCEPT)||feraiseexcept(incoming))return 0;
-  int prior_incoming=fetestexcept(FE_ALL_EXCEPT);errno=error;
+  if(fesetround(mode)||feclearexcept(GMATH_TEST_EXCEPTIONS)||feraiseexcept(incoming))return 0;
+  int prior_incoming=fetestexcept(GMATH_TEST_EXCEPTIONS);errno=error;
   if(width==64) {
    double x,y,r;memcpy(&x,&row.x,8);memcpy(&y,&row.y,8);
    r=kind==0?gmath_ieee_prior_remainder(x,y):gmath_ieee_prior_remquo(x,y,kind==1?&prior_q:NULL);memcpy(&prior_output,&r,8);
@@ -69,7 +70,7 @@ static int ir_call(ir_row row,unsigned width,int mode,int subset,int error,int k
    uint32_t a=(uint32_t)row.x,b=(uint32_t)row.y,v;float x,y,r;memcpy(&x,&a,4);memcpy(&y,&b,4);
    r=kind==0?gmath_ieee_prior_remainderf(x,y):gmath_ieee_prior_remquof(x,y,kind==1?&prior_q:NULL);memcpy(&v,&r,4);prior_output=v;
   }
-  int prior_errno=errno,prior_flags=fetestexcept(FE_ALL_EXCEPT),prior_mode=fegetround();
+  int prior_errno=errno,prior_flags=fetestexcept(GMATH_TEST_EXCEPTIONS),prior_mode=fegetround();
   ok=prior_output==*output&&(kind!=1||prior_q==q)&&prior_incoming==incoming&&prior_errno==actual_errno&&prior_flags==actual_flags&&prior_mode==actual_mode;
   if(!ok)fprintf(stderr,"IEEE actual-prior mismatch width%u kind%d input%016" PRIx64 ",%016" PRIx64 " result%016" PRIx64 "/%016" PRIx64 " quotient%d/%d flags%x/%x errno%d/%d mode%d/%d\n",width,kind,row.x,row.y,prior_output,*output,prior_q,q,prior_flags,actual_flags,prior_errno,actual_errno,prior_mode,actual_mode);
  }

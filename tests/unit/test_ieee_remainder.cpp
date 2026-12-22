@@ -1,5 +1,6 @@
 /** @file Exact IEEE remainder/quotient contracts. Copyright 2026 Corey Pennycuff */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include "../ieee_remainder_probe.h"
 #include <cstdlib>
 #include <gtest/gtest-spi.h>
@@ -11,7 +12,7 @@ struct IrEnvironment {
  IrEnvironment():error(errno),good(fegetenv(&saved)==0){}
  ~IrEnvironment(){if(good)(void)fesetenv(&saved);errno=error;}
 };
-static void ir_fatal_under_guard(){IrEnvironment guard;ASSERT_TRUE(guard.good);ASSERT_EQ(fesetround(FE_DOWNWARD),0);ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT),0);ASSERT_EQ(feraiseexcept(FE_INVALID),0);errno=19;FAIL()<<"deliberate guarded assertion";}
+static void ir_fatal_under_guard(){IrEnvironment guard;ASSERT_TRUE(guard.good);ASSERT_EQ(fesetround(FE_DOWNWARD),0);ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS),0);ASSERT_EQ(feraiseexcept(FE_INVALID),0);errno=19;FAIL()<<"deliberate guarded assertion";}
 static const char *ir_directory(){const char *s=std::getenv("GMATH_IEEE_REMAINDER_CORPUS_DIR");return s&&*s?s:"tests/corpus";}
 static void pinned(unsigned width){IrEnvironment guard;ASSERT_TRUE(guard.good);ir_result r={0,0,0,0,0};ASSERT_EQ(ir_run(ir_directory(),width,1,&r),0);const char *env=std::getenv("GMATH_IEEE_REMAINDER_CORPUS_DIR");if(!env||!*env){EXPECT_TRUE(ir_pinned(r,width));}}
 TEST(IeeeRemainder,PinnedDoubleCorpusAndCallerState){pinned(64);}
@@ -53,15 +54,15 @@ TEST(IeeeRemainder,MalformedTailRestoresCallerState){
  for(unsigned width:{32u,64u}){
   std::string name=width==64?"remainder":"remainderf";std::ofstream f(dir/(name+"-special.corpus"),std::ios::binary);
   f<<IR_PROVENANCE<<"\n# function "<<name<<"\n# seed 0 count 0 fresh True entries 1\n# x y result quotient invalid\n"<<(width==64?"0000000000000000 0000000000000001 0000000000000000 0 0\n":"00000000 00000001 00000000 0 0\n")<<"bad\n";f.close();
-  IrEnvironment guard;ASSERT_TRUE(guard.good);ASSERT_EQ(fesetround(FE_UPWARD),0);ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT),0);ASSERT_EQ(feraiseexcept(FE_DIVBYZERO),0);int flags=fetestexcept(FE_ALL_EXCEPT);errno=733;
-  EXPECT_EQ(ir_run(dir.c_str(),width,0,NULL),1);EXPECT_EQ(errno,733);EXPECT_EQ(fegetround(),FE_UPWARD);EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT),flags);EXPECT_EQ(fesetenv(&guard.saved),0);
+  IrEnvironment guard;ASSERT_TRUE(guard.good);ASSERT_EQ(fesetround(FE_UPWARD),0);ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS),0);ASSERT_EQ(feraiseexcept(FE_DIVBYZERO),0);int flags=fetestexcept(GMATH_TEST_EXCEPTIONS);errno=733;
+  EXPECT_EQ(ir_run(dir.string().c_str(),width,0,NULL),1);EXPECT_EQ(errno,733);EXPECT_EQ(fegetround(),FE_UPWARD);EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS),flags);EXPECT_EQ(fesetenv(&guard.saved),0);
  }
  fs::remove_all(dir);
 }
 TEST(IeeeRemainder,EnvironmentRestoresAfterFatalAssertion){
- IrEnvironment guard;ASSERT_TRUE(guard.good);ASSERT_EQ(fesetround(FE_UPWARD),0);ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT),0);ASSERT_EQ(feraiseexcept(FE_DIVBYZERO),0);int flags=fetestexcept(FE_ALL_EXCEPT);errno=733;
+ IrEnvironment guard;ASSERT_TRUE(guard.good);ASSERT_EQ(fesetround(FE_UPWARD),0);ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS),0);ASSERT_EQ(feraiseexcept(FE_DIVBYZERO),0);int flags=fetestexcept(GMATH_TEST_EXCEPTIONS);errno=733;
  EXPECT_FATAL_FAILURE(ir_fatal_under_guard(),"deliberate guarded assertion");
- EXPECT_EQ(fegetround(),FE_UPWARD);EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT),flags);EXPECT_EQ(errno,733);
+ EXPECT_EQ(fegetround(),FE_UPWARD);EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS),flags);EXPECT_EQ(errno,733);
 }
 #include "../ieee_remainder_initial.h"
 TEST(IeeeRemainder,NormalizedInitialDivisionRelations){

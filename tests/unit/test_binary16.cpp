@@ -9,6 +9,7 @@
  */
 
 #include "number_util.h"
+#include "fp_controls.h"
 
 #include <cmath>
 #include <sstream>
@@ -93,13 +94,13 @@ TEST(Binary16, CorpusEqualsTheOracle) { CheckCorpus(); }
 TEST(Binary16Environment, NoRoundingModeChangesAResultOrRaisesAnException) {
   for (int mode : number_util::kRoundingModes) {
     ASSERT_EQ(std::fesetround(mode), 0);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     volatile double x[] = {1.00048828125000022204, 65520.0, 1e-30, -3.141592653589793};
     unsigned got[4];
     for (int i = 0; i < 4; i++) {
       got[i] = gmath_binary16_from_double(x[i]);
     }
-    int raised = std::fetestexcept(FE_ALL_EXCEPT);
+    int raised = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
     std::fesetround(FE_TONEAREST);
     EXPECT_EQ(raised, 0);
     EXPECT_EQ(got[0], 0x3c01u);

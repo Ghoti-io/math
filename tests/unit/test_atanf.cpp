@@ -3,6 +3,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include <ghoti.io/math/elementary.h>
 #include <algorithm>
 #include <cerrno>
@@ -103,10 +104,10 @@ std::vector<Entry> Load() {
   return rows;
 }
 uint32_t Check(uint32_t input,int mode,int incoming) {
-  EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(FE_ALL_EXCEPT),0);
-  EXPECT_EQ(std::feraiseexcept(incoming),0);int seeded=std::fetestexcept(FE_ALL_EXCEPT);errno=719;
+  EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS),0);
+  EXPECT_EQ(std::feraiseexcept(incoming),0);int seeded=std::fetestexcept(GMATH_TEST_EXCEPTIONS);errno=719;
   float x=Value(input);float (*volatile function)(float)=gmath_atanf;volatile float result=function(x);
-  int error=errno,flags=std::fetestexcept(FE_ALL_EXCEPT),rounding=std::fegetround();
+  int error=errno,flags=std::fetestexcept(GMATH_TEST_EXCEPTIONS),rounding=std::fegetround();
   uint32_t output=Bits(result),a=input&~Sign;int added=0;
   if (a>Inf) {
     EXPECT_EQ(output,NaN);if (!(a&0x00400000u)) added=FE_INVALID;
@@ -148,7 +149,7 @@ TEST(Atanf, RawSpecialsAndIncomingState) {
   for (uint32_t a:{0u,1u,3u,0x007fffffu,0x00800000u,0x307fffffu,0x30800000u,0x3e000000u,
                   0x3f800000u,0x7f7fffffu,Inf,0x7fc00000u,0x7fc12345u,0x7f800001u,0x7fbfffffu})
     for (uint32_t sign:{0u,Sign}) for (int mode:{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO})
-      for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,FE_ALL_EXCEPT})
+      for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,GMATH_TEST_EXCEPTIONS})
         (void)Check(a|sign,mode,seed);
 }
 TEST(Atanf, TinyInputBitsIncludingMinimumNormal) {
@@ -174,11 +175,11 @@ TEST(Atanf, OldPathBitAndStateCompatibility) {
   Environment saved;
   struct Result {uint32_t bits;int flags,error,mode;};
   auto call=[](uint32_t word,int mode,int seed,bool previous) {
-    float input=Value(word);EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(FE_ALL_EXCEPT),0);
+    float input=Value(word);EXPECT_EQ(std::fesetround(mode),0);EXPECT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS),0);
     EXPECT_EQ(std::feraiseexcept(seed),0);errno=733;float output;
     if (previous) {float (*volatile fn)(float,float)=gmath_atan2f;output=fn(input,1.0f);}
     else {float (*volatile fn)(float)=gmath_atanf;output=fn(input);}
-    int error=errno,flags=std::fetestexcept(FE_ALL_EXCEPT),rounding=std::fegetround();
+    int error=errno,flags=std::fetestexcept(GMATH_TEST_EXCEPTIONS),rounding=std::fegetround();
     return Result{Bits(output),flags,error,rounding};
   };
   std::vector<Entry> entries;ASSERT_NO_THROW(entries=Load());std::vector<uint32_t> words;
@@ -186,7 +187,7 @@ TEST(Atanf, OldPathBitAndStateCompatibility) {
   uint32_t random=0x6174616eu;
   for (unsigned i=0;i<32768;++i) {random^=random<<13;random^=random>>17;random^=random<<5;words.push_back(random);}
   for (uint32_t word:words) for (int mode:{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO})
-    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,FE_ALL_EXCEPT}) {
+    for (int seed:{0,FE_INVALID,FE_DIVBYZERO,FE_OVERFLOW,FE_UNDERFLOW,FE_INEXACT,GMATH_TEST_EXCEPTIONS}) {
       auto a=call(word,mode,seed,false),b=call(word,mode,seed,true);
       EXPECT_EQ(a.bits,b.bits)<<std::hex<<word;EXPECT_EQ(a.flags,b.flags)<<std::hex<<word;
       EXPECT_EQ(a.error,b.error);EXPECT_EQ(a.mode,b.mode);

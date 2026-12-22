@@ -21,6 +21,7 @@
  */
 
 #include "test_helpers.h"
+#include "fp_controls.h"
 
 #include "../../src/decimal/decimal_internal.h"
 
@@ -423,7 +424,7 @@ TEST(DecimalEnvironment, ResultsDoNotDependOnTheRoundingModeAndRaiseNothing) {
   const int modes[] = {FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO};
   for (int mode : modes) {
     ASSERT_EQ(std::fesetround(mode), 0);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     size_t bad = 0;
     for (size_t i = 0; i < rows.size(); i += 7) {
       double d = 0;
@@ -441,7 +442,7 @@ TEST(DecimalEnvironment, ResultsDoNotDependOnTheRoundingModeAndRaiseNothing) {
         bad++;
       }
     }
-    int raised = std::fetestexcept(FE_ALL_EXCEPT);
+    int raised = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
     std::fesetround(FE_TONEAREST);
     EXPECT_EQ(bad, 0u) << "rounding mode " << mode;
     EXPECT_EQ(raised, 0) << "rounding mode " << mode;

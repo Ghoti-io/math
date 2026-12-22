@@ -3,6 +3,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include <ghoti.io/math/elementary.h>
 #include <algorithm>
 #include <cerrno>
@@ -381,12 +382,12 @@ TEST(Logf, CorpusIsWithinOneUlp) {
   for (const Entry & entry : entries) {
     float argument;
     std::memcpy(&argument, &entry.x, sizeof argument);
-    ASSERT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+    ASSERT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
     errno = 713;
     float (*volatile fn)(float) = gmath_logf;
     volatile float result = fn(argument);
     int error_number = errno;
-    int flags = std::fetestexcept(FE_ALL_EXCEPT);
+    int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
     int mode = std::fegetround();
     EXPECT_EQ(flags, RequiredFlags(entry.x)) << std::hex << entry.x;
     EXPECT_EQ(error_number, 713);
@@ -533,14 +534,14 @@ void CheckLogf(uint32_t input, uint32_t expected, bool exact,
   float x;
   std::memcpy(&x, &input, sizeof x);
   ASSERT_EQ(std::fesetround(mode), 0);
-  ASSERT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+  ASSERT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
   ASSERT_EQ(std::feraiseexcept(incoming), 0);
-  int existing = std::fetestexcept(FE_ALL_EXCEPT);
+  int existing = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno = 713;
   float (*volatile fn)(float) = gmath_logf;
   volatile float result = fn(x);
   int error = errno;
-  int flags = std::fetestexcept(FE_ALL_EXCEPT);
+  int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   int rounding = std::fegetround();
   uint32_t bits = Bits(result), absolute = bits & ~kSign;
   if (exact) {
@@ -573,7 +574,7 @@ TEST(Logf, ExactSpecialsAndState) {
       kSign|1, 0x807fffffu, 0x80800000u, 0xbf800000u, 0xff7fffffu};
   for (int mode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
     for (int incoming : {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW,
-                         FE_UNDERFLOW, FE_INEXACT, FE_ALL_EXCEPT}) {
+                         FE_UNDERFLOW, FE_INEXACT, GMATH_TEST_EXCEPTIONS}) {
       for (uint32_t input : cases) CheckLogf(input, SpecialExpected(input), true, mode, incoming);
       for (uint32_t input : {1u, 0x007fffffu, 0x00800000u, 0x7f7fffffu,
                             0x3f7ffffeu, 0x3f7fffffu, 0x3f800001u, 0x3f800002u}) {
@@ -587,7 +588,7 @@ TEST(Logf, BinaryPowersAndDomainState) {
   Environment saved;
   for (int mode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
     for (int incoming : {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW,
-                         FE_UNDERFLOW, FE_INEXACT, FE_ALL_EXCEPT}) {
+                         FE_UNDERFLOW, FE_INEXACT, GMATH_TEST_EXCEPTIONS}) {
       for (int exponent = -149; exponent <= 127; ++exponent) {
         uint32_t input = exponent >= -126 ?
             static_cast<uint32_t>(exponent + 127) << 23 :

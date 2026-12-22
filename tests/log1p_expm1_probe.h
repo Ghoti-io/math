@@ -130,9 +130,9 @@ static int log1p_expm1_probe(const char *directory,int state,int print_hashes) {
       error_width=width;error_exponential=exponential;error_input=x;error_target=target[exponential];error_mode=FE_TONEAREST;
       if(flags[exponential]!=pe_expected_flags(x,width,exponential)||low[exponential]>high[exponential]||
           low[exponential]<-536870913LL||high[exponential]>536870913LL)goto finish;
-      if(fesetround(FE_TONEAREST)||feclearexcept(FE_ALL_EXCEPT))goto finish;
+      if(fesetround(FE_TONEAREST)||feclearexcept(GMATH_TEST_EXCEPTIONS))goto finish;
       errno=733;uint64_t controls=gmath_test_controls(),got=pe_call(x,width,exponential);error_got=got;
-      if(fetestexcept(FE_ALL_EXCEPT)!=pe_flags(flags[exponential])||errno!=733||
+      if(fetestexcept(GMATH_TEST_EXCEPTIONS)!=pe_flags(flags[exponential])||errno!=733||
           fegetround()!=FE_TONEAREST||gmath_test_controls()!=controls)goto finish;
       double previous_maximum=maximum[index];
       int inaccurate=pe_accuracy(got,target[exponential],width,low[exponential],high[exponential],&maximum[index]);
@@ -147,10 +147,10 @@ static int log1p_expm1_probe(const char *directory,int state,int print_hashes) {
       if(state&&(pe_selected(x,width,(unsigned)rows)||pe_strict(x,width,exponential))) {
         const int modes[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
         for(unsigned m=0;m<4;++m)for(unsigned subset=0;subset<32;++subset) {
-          if(fesetround(modes[m])||feclearexcept(FE_ALL_EXCEPT)||feraiseexcept(pe_flags(subset)))goto finish;
-          int incoming=fetestexcept(FE_ALL_EXCEPT);controls=gmath_test_controls();errno=991;
+          if(fesetround(modes[m])||feclearexcept(GMATH_TEST_EXCEPTIONS)||feraiseexcept(pe_flags(subset)))goto finish;
+          int incoming=fetestexcept(GMATH_TEST_EXCEPTIONS);controls=gmath_test_controls();errno=991;
           got=pe_call(x,width,exponential);error_got=got;error_mode=modes[m];
-          if(fetestexcept(FE_ALL_EXCEPT)!=(incoming|pe_flags(flags[exponential]))||errno!=991||
+          if(fetestexcept(GMATH_TEST_EXCEPTIONS)!=(incoming|pe_flags(flags[exponential]))||errno!=991||
               fegetround()!=modes[m]||gmath_test_controls()!=controls||
               (pe_strict(x,width,exponential)&&got!=target[exponential]))goto finish;
         }

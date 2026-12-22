@@ -2,6 +2,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include "../inverse_hyperbolic_probe.h"
 TEST(InverseHyperbolic, IndependentFamilyCorpusAndCallerState) {
   const char *root=std::getenv("GMATH_INVERSE_HYPERBOLIC_CORPUS_DIR");
@@ -21,9 +22,9 @@ TEST(InverseHyperbolic, AnalyticSpecialValuesAndFlagPriority) {
     const unsigned flags[3][10]={{0,0,0,0,0,0,1,1,2,2},{1,1,0,1,0,0,1,1,0,1},{0,0,1,1,0,0,1,1,16,16}};
     for(unsigned kind=0;kind<3;++kind)for(unsigned i=0;i<10;++i) {
       if(kind==0&&i>=8)continue;
-      EXPECT_EQ(fesetround(FE_TONEAREST),0);EXPECT_EQ(feclearexcept(FE_ALL_EXCEPT),0);
+      EXPECT_EQ(fesetround(FE_TONEAREST),0);EXPECT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS),0);
       EXPECT_EQ(ip_call(inputs[i],width,kind),targets[kind][i]);
-      EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT),ip_flags(flags[kind][i]));
+      EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS),ip_flags(flags[kind][i]));
     }
   }
   EXPECT_EQ(fesetenv(&saved),0);

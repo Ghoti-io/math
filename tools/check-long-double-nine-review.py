@@ -95,7 +95,7 @@ def main():
     for label,seed,change in [('spurious-clear',0,'if(!inc)feraiseexcept(FE_INVALID);'),('missing-requested',1,'if(inc)feclearexcept(FE_ALL_EXCEPT);')]:
         case=work/label;case.mkdir(exist_ok=True)
         for h in (root/'tests').glob('*.h'):shutil.copy2(h,case/h.name)
-        header=case/'long_double_nine_native.h';text=header.read_text();anchor='int before=fetestexcept(FE_ALL_EXCEPT);';assert text.count(anchor)==1;header.write_text(text.replace(anchor,change+'\n    '+anchor))
+        header=case/'long_double_nine_native.h';text=header.read_text();anchor='int before=fetestexcept(GMATH_TEST_EXCEPTIONS);';assert text.count(anchor)==1;header.write_text(text.replace(anchor,change+'\n    '+anchor))
         cp=case/'client.c';cp.write_text('#include "long_double_nine_native.h"\nint main(int n,char **v){return n==2?ld9_corpus(v[1],0):2;}\n')
         run(label+'-compile',[*cc,*flags,'-O2',str(cp),str(a.archive.resolve()),*link,'-o',str(case/'client')])
         row=next(r for r in rows if r[0]==native and r[10]==seed and r[16]==1 and r[1]<4 and oracle.expected((*r[:10],0,r[11]))[-1]==1 and (r[1] not in (0,2) or r[11]==(32 if '#define __SIZEOF_LONG__ 4' in info else 64)))

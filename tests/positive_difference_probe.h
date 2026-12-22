@@ -26,9 +26,9 @@ static int ppd_call(uint64_t x, uint64_t y, uint64_t expected, unsigned flags,
   for (unsigned i = 0; i < 5; ++i) {
     if (subset & (1 << i)) {seed |= kinds[i];}
   }
-  if (fesetround(mode) || feclearexcept(FE_ALL_EXCEPT) || feraiseexcept(seed)) {goto done;}
+  if (fesetround(mode) || feclearexcept(GMATH_TEST_EXCEPTIONS) || feraiseexcept(seed)) {goto done;}
   {
-    int incoming = fetestexcept(FE_ALL_EXCEPT);
+    int incoming = fetestexcept(GMATH_TEST_EXCEPTIONS);
     uint64_t controls = ppd_controls(), got;
     errno = error;
     if (width == 64) {
@@ -43,7 +43,7 @@ static int ppd_call(uint64_t x, uint64_t y, uint64_t expected, unsigned flags,
       float (*volatile fn)(float, float) = gmath_fdimf;
       out = fn(a, b);memcpy(&raw, &out, 4);got = raw;
     }
-    int got_errno = errno, got_flags = fetestexcept(FE_ALL_EXCEPT);
+    int got_errno = errno, got_flags = fetestexcept(GMATH_TEST_EXCEPTIONS);
     int got_mode = fegetround();
     int want = incoming | ((flags & 1u) ? FE_INVALID : 0) |
         ((flags & 2u) ? FE_INEXACT : 0) | ((flags & 4u) ? FE_OVERFLOW : 0);

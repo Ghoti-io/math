@@ -1,6 +1,7 @@
 /** @file Float cube-root raw references and caller-state contracts.
  * Copyright 2026 by Corey Pennycuff */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include "../cbrtf_probe.h"
 #include <cstdlib>
 #include <filesystem>
@@ -43,8 +44,8 @@ TEST(Cbrtf, RejectsMalformedReferenceAndRestoresEnvironment) {
        std::string("00000000 00000000 00000000 00\n\0",31)}) {
     std::ofstream out(root/"cbrtf-special.corpus",std::ios::binary);out<<header;out.write(body.data(),static_cast<std::streamsize>(body.size()));out.close();
     fenv_t saved;int before_errno=errno;ASSERT_EQ(fegetenv(&saved),0);ASSERT_EQ(fesetround(FE_DOWNWARD),0);
-    ASSERT_EQ(feraiseexcept(FE_INVALID|FE_DIVBYZERO),0);int flags=fetestexcept(FE_ALL_EXCEPT);errno=739;
-    EXPECT_EQ(cf_run(root.string().c_str(),0),1);EXPECT_EQ(errno,739);EXPECT_EQ(fegetround(),FE_DOWNWARD);EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT),flags);
+    ASSERT_EQ(feraiseexcept(FE_INVALID|FE_DIVBYZERO),0);int flags=fetestexcept(GMATH_TEST_EXCEPTIONS);errno=739;
+    EXPECT_EQ(cf_run(root.string().c_str(),0),1);EXPECT_EQ(errno,739);EXPECT_EQ(fegetround(),FE_DOWNWARD);EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS),flags);
     EXPECT_EQ(fesetenv(&saved),0);errno=before_errno;
   }
   fs::remove_all(root);

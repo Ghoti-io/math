@@ -6,6 +6,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 
 #include <ghoti.io/math/elementary.h>
 
@@ -99,16 +100,16 @@ Policy ExpectedPolicy(uint64_t word) {
 double CheckCall(
     uint64_t word, int incoming_flags = 0, int expected_mode = FE_TONEAREST) {
   Policy policy = ExpectedPolicy(word);
-  std::feclearexcept(FE_ALL_EXCEPT);
+  std::feclearexcept(GMATH_TEST_EXCEPTIONS);
   if (incoming_flags != 0) {
     EXPECT_EQ(std::feraiseexcept(incoming_flags), 0);
   }
-  int existing = std::fetestexcept(FE_ALL_EXCEPT);
+  int existing = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno = E2BIG;
   double result = gmath_cbrt(Value(word));
   int result_errno = errno;
   int result_mode = std::fegetround();
-  int result_flags = std::fetestexcept(FE_ALL_EXCEPT);
+  int result_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   EXPECT_EQ(result_errno, E2BIG) << std::hex << word;
   EXPECT_EQ(result_mode, expected_mode);
   EXPECT_EQ(
@@ -264,9 +265,9 @@ TEST(Cbrt, EveryBinaryCubePowerIsExactWithoutExceptions) {
     double input = std::ldexp(1.0, 3 * q);
     double expected = std::ldexp(1.0, q);
     EXPECT_EQ(Bits(CheckCall(Bits(input))), Bits(expected)) << q;
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0);
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
     EXPECT_EQ(Bits(CheckCall(Bits(-input))), Bits(-expected)) << q;
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0);
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
   }
 }
 
@@ -289,7 +290,7 @@ TEST(Cbrt, SpecialValuesAndIncomingFlagsHaveExactBehavior) {
       kNaN | kSign | 7, kNaN | (kQuiet - 1), kInf | 1, kInf | kSign | 1,
       kInf | (kQuiet - 1), kInf | kSign | (kQuiet - 1)};
   const int seeds[] = {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-      FE_INEXACT, FE_ALL_EXCEPT};
+      FE_INEXACT, GMATH_TEST_EXCEPTIONS};
   for (int seed : seeds) {
     for (uint64_t word : values) {
       uint64_t expected = (word & ~kSign) > kInf ? kNaN : word;
@@ -306,7 +307,7 @@ TEST(Cbrt, FiniteCallsPreserveErrnoModeAndExistingFlags) {
       0x0010000000000000ull, 0x8010000000000000ull, 0x7fefffffffffffffull,
       0xffefffffffffffffull};
   const int seeds[] = {FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-      FE_INEXACT, FE_ALL_EXCEPT};
+      FE_INEXACT, GMATH_TEST_EXCEPTIONS};
   for (int seed : seeds) {
     for (uint64_t word : words) {
       (void)CheckCall(word, seed);
@@ -321,7 +322,7 @@ TEST(Cbrt, NondefaultModesArePreservedForSafeInputs) {
       0x0010000000000000ull, 0x8010000000000000ull, 0x7fefffffffffffffull,
       0xffefffffffffffffull, kInf, kInf | kSign, kNaN, kInf | 1};
   const int seeds[] = {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-      FE_INEXACT, FE_ALL_EXCEPT};
+      FE_INEXACT, GMATH_TEST_EXCEPTIONS};
   for (int mode : {FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO}) {
     ASSERT_EQ(std::fesetround(mode), 0);
     for (int seed : seeds) {

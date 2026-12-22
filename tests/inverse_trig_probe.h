@@ -111,9 +111,9 @@ static int inverse_trig_probe(const char *directory,int state,int print_hashes) 
       error_width=width;error_cosine=cosine;error_input=x;error_target=target[cosine];error_mode=FE_TONEAREST;
       if(flags[cosine]!=it_expected_flags(x,width,cosine)||low[cosine]>high[cosine]||
           low[cosine]<-536870913LL||high[cosine]>536870913LL)goto finish;
-      if(fesetround(FE_TONEAREST)||feclearexcept(FE_ALL_EXCEPT))goto finish;
+      if(fesetround(FE_TONEAREST)||feclearexcept(GMATH_TEST_EXCEPTIONS))goto finish;
       errno=733;uint64_t controls=gmath_test_controls(),got=it_call(x,width,cosine);error_got=got;
-      if(fetestexcept(FE_ALL_EXCEPT)!=it_flags(flags[cosine])||errno!=733||
+      if(fetestexcept(GMATH_TEST_EXCEPTIONS)!=it_flags(flags[cosine])||errno!=733||
           fegetround()!=FE_TONEAREST||gmath_test_controls()!=controls)goto finish;
       if(it_accuracy(got,target[cosine],width,low[cosine],high[cosine],&maximum[index])||
           ((width==64||it_strict(x,width,cosine))&&got!=target[cosine]))goto finish;
@@ -121,10 +121,10 @@ static int inverse_trig_probe(const char *directory,int state,int print_hashes) 
       if(state&&(it_selected(x,width,(unsigned)rows)||it_strict(x,width,cosine))) {
         const int modes[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
         for(unsigned m=0;m<4;++m)for(unsigned subset=0;subset<32;++subset) {
-          if(fesetround(modes[m])||feclearexcept(FE_ALL_EXCEPT)||feraiseexcept(it_flags(subset)))goto finish;
-          int incoming=fetestexcept(FE_ALL_EXCEPT);controls=gmath_test_controls();errno=991;
+          if(fesetround(modes[m])||feclearexcept(GMATH_TEST_EXCEPTIONS)||feraiseexcept(it_flags(subset)))goto finish;
+          int incoming=fetestexcept(GMATH_TEST_EXCEPTIONS);controls=gmath_test_controls();errno=991;
           got=it_call(x,width,cosine);error_got=got;error_mode=modes[m];
-          if(fetestexcept(FE_ALL_EXCEPT)!=(incoming|it_flags(flags[cosine]))||errno!=991||
+          if(fetestexcept(GMATH_TEST_EXCEPTIONS)!=(incoming|it_flags(flags[cosine]))||errno!=991||
               fegetround()!=modes[m]||gmath_test_controls()!=controls||
               (it_strict(x,width,cosine)&&got!=target[cosine]))goto finish;
         }

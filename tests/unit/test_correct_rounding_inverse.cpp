@@ -44,6 +44,7 @@
  */
 
 #include "test_helpers.h"
+#include "fp_controls.h"
 
 #include <ghoti.io/math/elementary.h>
 
@@ -582,9 +583,9 @@ TEST(CorrectRoundingInverse, Atan2OfTinyQuotientsRaisesWhatTheResultSays) {
   for (const Case & c : cases) {
     for (double sign : {1.0, -1.0}) {
       volatile double y = sign * c.p.y, x = c.p.x;
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       double got = gmath_atan2(y, x);
-      int flags = std::fetestexcept(FE_ALL_EXCEPT);
+      int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
       EXPECT_EQ(gmath_bits(got), gmath_bits(sign * c.want)) << std::hexfloat << y << " " << x;
       EXPECT_EQ(flags, c.flags) << std::hexfloat << y << " " << x;
     }

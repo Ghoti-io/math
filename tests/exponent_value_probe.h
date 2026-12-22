@@ -5,6 +5,7 @@
 #ifndef GHOTI_IO_GMATH_TEST_EXPONENT_VALUE_PROBE_H
 #define GHOTI_IO_GMATH_TEST_EXPONENT_VALUE_PROBE_H
 #include "corpus_hash.h"
+#include "fp_controls.h"
 #include <errno.h>
 #include <fenv.h>
 #include <ghoti.io/math/basic.h>
@@ -81,10 +82,10 @@ static int expv_invoke(uint64_t raw, uint64_t result, unsigned flags,
 #ifndef GMATH_LOGB_REFERENCE
   (void)reference;
 #endif
-  if (fesetround(mode) || feclearexcept(FE_ALL_EXCEPT) || feraiseexcept(seed)) {
+  if (fesetround(mode) || feclearexcept(GMATH_TEST_EXCEPTIONS) || feraiseexcept(seed)) {
     return 1;
   }
-  int incoming = fetestexcept(FE_ALL_EXCEPT);
+  int incoming = fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno = error;
   uint64_t got;
   if (width == 64) {
@@ -113,7 +114,7 @@ static int expv_invoke(uint64_t raw, uint64_t result, unsigned flags,
     got = output;
   }
   int native = (flags == 1 ? FE_INVALID : flags == 2 ? FE_DIVBYZERO : 0);
-  int got_errno = errno, got_flags = fetestexcept(FE_ALL_EXCEPT),
+  int got_errno = errno, got_flags = fetestexcept(GMATH_TEST_EXCEPTIONS),
       got_mode = fegetround();
   if (got != result || got_flags != (incoming | native) || got_errno != error ||
       got_mode != mode) {

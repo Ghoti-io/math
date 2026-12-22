@@ -4,14 +4,21 @@
  */
 #ifndef GMATH_TEST_FP_CONTROLS_H
 #define GMATH_TEST_FP_CONTROLS_H
+#include <fenv.h>
 #include <stdint.h>
 #include <string.h>
+/* The five exceptions IEEE 754 and C define. FE_ALL_EXCEPT may hold more: with
+ * MinGW it includes the x86 denormal-operand flag, which the processor raises
+ * for a subnormal argument and which no result or contract here speaks of.
+ */
+#define GMATH_TEST_EXCEPTIONS \
+  (FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW | FE_UNDERFLOW | FE_INEXACT)
 /* Control-only snapshots. Architectural status/diagnostic fields are excluded;
  * the standard C exception flags are asserted separately. PPC covers binary
  * controls only (old mffs upper words need not describe decimal controls).
  * Unknown ports retain the C mode/flag assertions.
  */
-static uint64_t gmath_test_controls(void) {
+static inline uint64_t gmath_test_controls(void) {
 #if (defined(__GNUC__) || defined(__clang__)) && defined(__SSE__) &&           \
     (defined(__i386__) || defined(__x86_64__))
   uint32_t raw;

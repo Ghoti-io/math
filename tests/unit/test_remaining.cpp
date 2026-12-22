@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-3.0-only
  * Copyright (C) 2026 Corey Pennycuff */
 #include "../remaining_probe.h"
+#include "fp_controls.h"
 #include "test_helpers.h"
 #include <float.h>
 TEST(RemainingFifteen, LoadedRowsAndCallerState) {
@@ -13,7 +14,7 @@ TEST(RemainingFifteen, NativeDirectionBeyondResultPrecision) {
   const int modes[] = {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO};
   for (int mode : modes) {
     ASSERT_EQ(fesetround(mode), 0);
-    ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+    ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
 #if LDBL_MANT_DIG > 53
     long double up = 1.0L + 0x1p-60L, down = 1.0L - 0x1p-60L;
     EXPECT_EQ(rp_bits(gmath_nexttoward(1.0, up)), UINT64_C(0x3ff0000000000001));
@@ -26,7 +27,7 @@ TEST(RemainingFifteen, NativeDirectionBeyondResultPrecision) {
     EXPECT_EQ(
         rp_bits(gmath_nexttoward(0.0, -0.0L)), UINT64_C(0x8000000000000000));
     EXPECT_EQ(rp_fbits(gmath_nexttowardf(-0.0f, 0.0L)), 0u);
-    EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT), 0);
+    EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
   }
   ASSERT_EQ(fesetenv(&saved), 0);
 }
@@ -36,17 +37,17 @@ TEST(RemainingFifteen, ExactFusedCancellationAndTininess) {
   const int modes[] = {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO};
   for (int mode : modes) {
     ASSERT_EQ(fesetround(mode), 0);
-    ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+    ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
     EXPECT_EQ(rp_bits(gmath_fma(DBL_MAX, 2.0, -DBL_MAX)), rp_bits(DBL_MAX));
     EXPECT_EQ(rp_bits(gmath_fma(DBL_MIN, 0x1.ffffffffffffep-1, -DBL_MIN)),
         UINT64_C(0x8000000000000001));
     EXPECT_EQ(rp_bits(gmath_fma(1.0, 1.0, -1.0)),
         mode == FE_DOWNWARD ? UINT64_C(0x8000000000000000) : 0u);
-    EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT), 0);
-    ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+    EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
+    ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
     EXPECT_EQ(rp_bits(gmath_fma(DBL_MAX, DBL_MAX, -__builtin_inf())),
         UINT64_C(0xfff0000000000000));
-    EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT), 0);
+    EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
   }
   ASSERT_EQ(fesetenv(&saved), 0);
 }
@@ -56,11 +57,11 @@ TEST(RemainingFifteen, CanonicalConstructorsAndControlPreservation) {
   int original_errno = errno;
   const int modes[] = {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO};
   for (int mode : modes)
-    for (int incoming : {0, FE_DIVBYZERO, FE_ALL_EXCEPT}) {
+    for (int incoming : {0, FE_DIVBYZERO, GMATH_TEST_EXCEPTIONS}) {
       ASSERT_EQ(fesetround(mode), 0);
-      ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+      ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
       ASSERT_EQ(feraiseexcept(incoming), 0);
-      int seeded = fetestexcept(FE_ALL_EXCEPT);
+      int seeded = fetestexcept(GMATH_TEST_EXCEPTIONS);
       uint64_t controls = gmath_test_controls();
       errno = 47;
       EXPECT_EQ(rp_bits(gmath_nan((const char *)(uintptr_t)1)),
@@ -70,7 +71,7 @@ TEST(RemainingFifteen, CanonicalConstructorsAndControlPreservation) {
       EXPECT_EQ(rp_bits(gmath_erf(-0.0)), UINT64_C(0x8000000000000000));
       EXPECT_EQ(rp_fbits(gmath_erfcf(0.0f)), UINT64_C(0x3f800000));
       EXPECT_EQ(rp_fbits(gmath_powf(-0.0f, 3.0f)), UINT64_C(0x80000000));
-      EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT), seeded);
+      EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS), seeded);
       EXPECT_EQ(errno, 47);
       EXPECT_EQ(fegetround(), mode);
       EXPECT_EQ(gmath_test_controls(), controls);
@@ -91,9 +92,9 @@ TEST(RemainingFifteen, UnsupportedNativeEncodingIsInvalid) {
   memcpy(bytes + 8, &exp, 2);
 #endif
   memcpy(&y, bytes, sizeof y);
-  ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+  ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
   EXPECT_EQ(rp_bits(gmath_nexttoward(1.0, y)), UINT64_C(0x7ff8000000000000));
-  EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT), FE_INVALID);
+  EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS), FE_INVALID);
   ASSERT_EQ(fesetenv(&saved), 0);
 #else
   GTEST_SKIP() << "native format has no unsupported80 encodings";
@@ -197,11 +198,11 @@ TEST(RemainingFifteen, RawNativeAbiSignalingAndUnsupported) {
                                 : one;
       int flags = i == 0 || i == 2 || i == 3 ? FE_INVALID : 0;
       ASSERT_EQ(fesetround(FE_TONEAREST), 0);
-      ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+      ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
       errno = 61;
       uint64_t controls = gmath_test_controls();
       EXPECT_EQ(rp_raw_native_abi(x, bytes, width), expected);
-      EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT), flags);
+      EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS), flags);
       EXPECT_EQ(errno, 61);
       EXPECT_EQ(gmath_test_controls(), controls);
     }
@@ -233,17 +234,17 @@ TEST(RemainingFifteen, RawPseudoDenormalEquivalence) {
               (x & (sign - 1)) ? x & sign : (negative ? sign : 0) | 1;
           for (const unsigned char * bytes : {a, b}) {
             ASSERT_EQ(fesetround(mode), 0);
-            ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+            ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
             EXPECT_EQ(rp_raw_native_abi(x, bytes, width), expected);
-            EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT), FE_UNDERFLOW | FE_INEXACT);
+            EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS), FE_UNDERFLOW | FE_INEXACT);
           }
         }
         uint64_t zero_m = 0;
         memcpy(a, &zero_m, 8);
         for (uint64_t x : {UINT64_C(0), sign}) {
-          ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+          ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
           EXPECT_EQ(rp_raw_native_abi(x, a, width), negative ? sign : 0);
-          EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT), 0);
+          EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS), 0);
         }
       }
   ASSERT_EQ(fesetenv(&saved), 0);
@@ -297,13 +298,13 @@ TEST(RemainingFifteen, ExactDyadicPowersAllCallerStates) {
             ((subset & 8) ? FE_OVERFLOW : 0) |
             ((subset & 16) ? FE_DIVBYZERO : 0);
         ASSERT_EQ(fesetround(mode), 0);
-        ASSERT_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+        ASSERT_EQ(feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
         ASSERT_EQ(feraiseexcept(incoming), 0);
-        int seeded = fetestexcept(FE_ALL_EXCEPT);
+        int seeded = fetestexcept(GMATH_TEST_EXCEPTIONS);
         uint64_t controls = gmath_test_controls();
         errno = 67;
         EXPECT_EQ(rp_call(8, row[0], row[1], 0), row[2]);
-        int after = fetestexcept(FE_ALL_EXCEPT);
+        int after = fetestexcept(GMATH_TEST_EXCEPTIONS);
         EXPECT_EQ(after & seeded, seeded);
         EXPECT_EQ(after & ~(seeded | FE_INEXACT), 0);
         EXPECT_EQ(errno, 67);

@@ -135,10 +135,10 @@ static int inverse_hyperbolic_probe(const char *directory,int state,int print_ha
       error_stage="reference";
       if(flags[kind]!=ip_expected_flags(x,width,kind)||low[kind]>high[kind]||
           low[kind]<-536870913LL||high[kind]>536870913LL)goto finish;
-      if(fesetround(FE_TONEAREST)||feclearexcept(FE_ALL_EXCEPT))goto finish;
+      if(fesetround(FE_TONEAREST)||feclearexcept(GMATH_TEST_EXCEPTIONS))goto finish;
       errno=733;uint64_t controls=gmath_test_controls(),got=ip_call(x,width,kind);error_got=got;
       error_stage="state";error_subset=0;error_expected_flags=ip_flags(flags[kind]);
-      error_actual_flags=fetestexcept(FE_ALL_EXCEPT);error_errno=errno;error_actual_mode=fegetround();
+      error_actual_flags=fetestexcept(GMATH_TEST_EXCEPTIONS);error_errno=errno;error_actual_mode=fegetround();
       error_controls=controls;error_actual_controls=gmath_test_controls();
       if(error_actual_flags!=error_expected_flags||error_errno!=733||
           error_actual_mode!=FE_TONEAREST||error_actual_controls!=controls)goto finish;
@@ -158,11 +158,11 @@ static int inverse_hyperbolic_probe(const char *directory,int state,int print_ha
       if(state&&(ip_selected(x,width,(unsigned)rows)||ip_strict(x,width,kind))) {
         const int modes[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
         for(unsigned m=0;m<4;++m)for(unsigned subset=0;subset<32;++subset) {
-          if(fesetround(modes[m])||feclearexcept(FE_ALL_EXCEPT)||feraiseexcept(ip_flags(subset)))goto finish;
-          int incoming=fetestexcept(FE_ALL_EXCEPT);controls=gmath_test_controls();errno=991;
+          if(fesetround(modes[m])||feclearexcept(GMATH_TEST_EXCEPTIONS)||feraiseexcept(ip_flags(subset)))goto finish;
+          int incoming=fetestexcept(GMATH_TEST_EXCEPTIONS);controls=gmath_test_controls();errno=991;
           got=ip_call(x,width,kind);error_got=got;error_mode=modes[m];
           error_stage="state";error_subset=subset;error_expected_flags=incoming|ip_flags(flags[kind]);
-          error_actual_flags=fetestexcept(FE_ALL_EXCEPT);error_errno=errno;error_actual_mode=fegetround();
+          error_actual_flags=fetestexcept(GMATH_TEST_EXCEPTIONS);error_errno=errno;error_actual_mode=fegetround();
           error_controls=controls;error_actual_controls=gmath_test_controls();
           if(error_actual_flags!=error_expected_flags||error_errno!=991||
               error_actual_mode!=modes[m]||error_actual_controls!=controls)goto finish;

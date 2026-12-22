@@ -9,6 +9,7 @@
  */
 
 #include "number_util.h"
+#include "fp_controls.h"
 
 #include <algorithm>
 #include <cmath>
@@ -132,12 +133,12 @@ TEST(SumEnvironment, NoRoundingModeChangesASumOrRaisesAnException) {
   std::vector<Case> cases = Cases();
   for (int mode : number_util::kRoundingModes) {
     ASSERT_EQ(std::fesetround(mode), 0);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     size_t wrong = 0;
     for (const Case & c : cases) {
       wrong += Sum(c.values) != c.result;
     }
-    int raised = std::fetestexcept(FE_ALL_EXCEPT);
+    int raised = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
     std::fesetround(FE_TONEAREST);
     EXPECT_EQ(wrong, 0u);
     EXPECT_EQ(raised, 0);

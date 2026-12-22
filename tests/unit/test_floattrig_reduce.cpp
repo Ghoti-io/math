@@ -3,6 +3,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include "../../src/elementary/floattrig_reduce.h"
 #include <cfenv>
 #include <cerrno>
@@ -189,17 +190,17 @@ TEST(FloattrigReduce, WideStateAndModes) {
       if (a >= 0x7f800000u) a -= 0x00800000u;
       float x = Float(a | (state & 0x80000000u));
       for (const auto & fn : functions) {
-        std::feclearexcept(FE_ALL_EXCEPT);
+        std::feclearexcept(GMATH_TEST_EXCEPTIONS);
         volatile double reference = fn.d(static_cast<double>(x));
         volatile float old = static_cast<float>(reference);
         (void)old;
-        int expected_flags = std::fetestexcept(FE_ALL_EXCEPT);
-        std::feclearexcept(FE_ALL_EXCEPT);
+        int expected_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
+        std::feclearexcept(GMATH_TEST_EXCEPTIONS);
         ASSERT_EQ(std::feraiseexcept(FE_DIVBYZERO), 0);
         errno = 713;
         volatile float result = fn.f(x);
         (void)result;
-        int flags = std::fetestexcept(FE_ALL_EXCEPT);
+        int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
         ASSERT_EQ(flags, expected_flags | FE_DIVBYZERO) << std::hex << a;
         ASSERT_EQ(errno, 713);
         ASSERT_EQ(std::fegetround(), mode);

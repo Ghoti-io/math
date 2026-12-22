@@ -42,6 +42,7 @@
  */
 
 #include "test_helpers.h"
+#include "fp_controls.h"
 
 #include <ghoti.io/math/elementary.h>
 #include <ghoti.io/math/sum.h>
@@ -99,7 +100,7 @@ constexpr uint64_t kInf = 0x7ff0000000000000ull;
 constexpr uint64_t kMin = 0x0010000000000000ull;
 
 struct Flags {
-  Flags() { std::feclearexcept(FE_ALL_EXCEPT); }
+  Flags() { std::feclearexcept(GMATH_TEST_EXCEPTIONS); }
   bool Raised(int f) const { return std::fetestexcept(f) != 0; }
 };
 
@@ -438,9 +439,9 @@ TEST(CorrectRoundingRoots, CbrtOfEveryExactCube) {
         continue;
       }
       double want = std::ldexp(static_cast<double>(c), q);
-      std::feclearexcept(FE_ALL_EXCEPT);
+      std::feclearexcept(GMATH_TEST_EXCEPTIONS);
       double up = gmath_cbrt(x), down = gmath_cbrt(-x);
-      raised |= std::fetestexcept(FE_ALL_EXCEPT);
+      raised |= std::fetestexcept(GMATH_TEST_EXCEPTIONS);
       wrong += gmath_bits(up) != gmath_bits(want);
       wrong += gmath_bits(down) != gmath_bits(-want);
     }

@@ -87,17 +87,17 @@ Policy ExpectedPolicy(uint64_t word) {
 
 double CheckCall(uint64_t word, int incoming_flags = 0) {
   Policy policy = ExpectedPolicy(word);
-  std::feclearexcept(FE_ALL_EXCEPT);
+  std::feclearexcept(GMATH_TEST_EXCEPTIONS);
   if (incoming_flags != 0) {
     EXPECT_EQ(std::feraiseexcept(incoming_flags), 0);
   }
   // An overflow/underflow seed may also raise inexact on the target.
-  int existing = std::fetestexcept(FE_ALL_EXCEPT);
+  int existing = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno = E2BIG;
   double result = gmath_exp2(Value(word));
   int returned_errno = errno;
   int returned_mode = std::fegetround();
-  int returned_flags = std::fetestexcept(FE_ALL_EXCEPT);
+  int returned_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   EXPECT_EQ(returned_errno, E2BIG) << std::hex << word;
   EXPECT_EQ(returned_mode, FE_TONEAREST);
   EXPECT_EQ(
@@ -285,7 +285,7 @@ TEST(Exp2, EveryRepresentableIntegerPowerIsExactWithoutExceptions) {
     double expected = std::ldexp(1.0, exponent);
     double result = CheckCall(Bits(static_cast<double>(exponent)));
     EXPECT_EQ(Bits(result), Bits(expected)) << exponent;
-    EXPECT_EQ(std::fetestexcept(FE_ALL_EXCEPT), 0) << exponent;
+    EXPECT_EQ(std::fetestexcept(GMATH_TEST_EXCEPTIONS), 0) << exponent;
   }
 }
 
@@ -329,7 +329,7 @@ TEST(Exp2, IncomingExceptionFlagsErrnoAndModeArePreserved) {
   Environment saved;
   ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
   const int seeds[] = {FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-      FE_INEXACT, FE_ALL_EXCEPT};
+      FE_INEXACT, GMATH_TEST_EXCEPTIONS};
   const uint64_t words[] = {Bits(0.0), Bits(-0.0), Bits(0.5), Bits(1.0),
       Bits(-1074.0), Bits(-1074.5), Bits(-1075.0),
       Bits(std::nextafter(-1022.0, -INFINITY)),

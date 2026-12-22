@@ -6,6 +6,7 @@
 #ifndef GHOTI_IO_GMATH_TEST_FRACTION_SPLIT_PROBE_H
 #define GHOTI_IO_GMATH_TEST_FRACTION_SPLIT_PROBE_H
 #include "corpus_hash.h"
+#include "fp_controls.h"
 #include <errno.h>
 #include <fenv.h>
 #include <ghoti.io/math/basic.h>
@@ -70,10 +71,10 @@ static int split_call(uint64_t raw, uint64_t fraction, uint64_t whole,
     uint32_t word = (uint32_t)raw;
     memcpy(&fx, &word, sizeof fx);
   }
-  if (fesetround(mode) || feclearexcept(FE_ALL_EXCEPT) || feraiseexcept(seed)) {
+  if (fesetround(mode) || feclearexcept(GMATH_TEST_EXCEPTIONS) || feraiseexcept(seed)) {
     return 1;
   }
-  int incoming = fetestexcept(FE_ALL_EXCEPT);
+  int incoming = fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno = error;
   uint64_t got, integer = UINT64_C(0xdeadbeef);
   if (width == 64) {
@@ -95,7 +96,7 @@ static int split_call(uint64_t raw, uint64_t fraction, uint64_t whole,
       integer = split_fbits(output);
     }
   }
-  int flags = fetestexcept(FE_ALL_EXCEPT), saved_errno = errno,
+  int flags = fetestexcept(GMATH_TEST_EXCEPTIONS), saved_errno = errno,
       saved_mode = fegetround();
   if (got != fraction || (!omitted && integer != whole) ||
       flags != (incoming | (invalid ? FE_INVALID : 0)) ||

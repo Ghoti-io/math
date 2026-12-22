@@ -5,6 +5,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 
 #include <ghoti.io/math/basic.h>
 
@@ -130,11 +131,11 @@ Policy UnaryPolicy(const Function & function, uint32_t x) {
 }
 
 int SeedFlags(int requested) {
-  std::feclearexcept(FE_ALL_EXCEPT);
+  std::feclearexcept(GMATH_TEST_EXCEPTIONS);
   if (requested != 0) {
     EXPECT_EQ(std::feraiseexcept(requested), 0);
   }
-  return std::fetestexcept(FE_ALL_EXCEPT);
+  return std::fetestexcept(GMATH_TEST_EXCEPTIONS);
 }
 
 float CheckUnary(
@@ -145,7 +146,7 @@ float CheckUnary(
   float result = function.fn(Float(input));
   int result_errno = errno;
   int result_mode = std::fegetround();
-  int result_flags = std::fetestexcept(FE_ALL_EXCEPT);
+  int result_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   EXPECT_EQ(result_errno, E2BIG) << function.name;
   EXPECT_EQ(result_mode, mode) << function.name;
   EXPECT_EQ(
@@ -168,7 +169,7 @@ float CheckCopy(uint32_t x, uint32_t y, int mode, int seed = 0) {
   float result = gmath_copysignf(Float(x), Float(y));
   int result_errno = errno;
   int result_mode = std::fegetround();
-  int result_flags = std::fetestexcept(FE_ALL_EXCEPT);
+  int result_flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   EXPECT_EQ(result_errno, E2BIG);
   EXPECT_EQ(result_mode, mode);
   EXPECT_EQ(result_flags, required | existing) << std::hex << x << " " << y;
@@ -365,7 +366,7 @@ TEST(Floatbasic, ErrnoAndEveryIncomingFlagArePreserved) {
   const auto finite = FiniteStateValues();
   values.insert(values.end(), finite.begin(), finite.end());
   const int seeds[] = {FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-      FE_INEXACT, FE_ALL_EXCEPT};
+      FE_INEXACT, GMATH_TEST_EXCEPTIONS};
   for (int mode : {FE_TONEAREST, FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO}) {
     ASSERT_EQ(std::fesetround(mode), 0);
     for (int seed : seeds) {
@@ -391,7 +392,7 @@ TEST(Floatbasic, SqrtStateAndNormalOutputAtArgumentExtremes) {
   for (int mode : {FE_TONEAREST, FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO}) {
     ASSERT_EQ(std::fesetround(mode), 0);
     for (int seed : {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-             FE_INEXACT, FE_ALL_EXCEPT}) {
+             FE_INEXACT, GMATH_TEST_EXCEPTIONS}) {
       for (uint32_t input : values) {
         // Outside nearest, only the state/exception/range contract is tested.
         (void)CheckUnary(function, input, mode, seed);

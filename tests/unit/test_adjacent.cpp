@@ -3,6 +3,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include <array>
 #include <bit>
 #include <cerrno>
@@ -244,9 +245,9 @@ bool Selected(const Entry & e, size_t index, const Format & f) {
 bool Check(const Entry & e, const Format & f, int mode, int seed,
            int error_seed = 739) {
   EXPECT_EQ(std::fesetround(mode), 0);
-  EXPECT_EQ(std::feclearexcept(FE_ALL_EXCEPT), 0);
+  EXPECT_EQ(std::feclearexcept(GMATH_TEST_EXCEPTIONS), 0);
   EXPECT_EQ(std::feraiseexcept(seed), 0);
-  int incoming = std::fetestexcept(FE_ALL_EXCEPT);
+  int incoming = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   errno = error_seed;
   uint64_t result;
   if (f.single) {
@@ -259,7 +260,7 @@ bool Check(const Entry & e, const Format & f, int mode, int seed,
     result = std::bit_cast<uint64_t>(
         fn(std::bit_cast<double>(e.x), std::bit_cast<double>(e.y)));
   }
-  int error = errno, flags = std::fetestexcept(FE_ALL_EXCEPT),
+  int error = errno, flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS),
       rounding = std::fegetround();
   EXPECT_EQ(result, e.result) << f.name << " " << std::hex << e.x << " " << e.y;
   EXPECT_EQ(flags, incoming | Flags(e.flags))
@@ -334,7 +335,7 @@ TEST(Adjacent, RawNaNOperandPriority) {
               pair.first == q && pair.second == q ? 0u : 1u};
       for (int mode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
         for (int seed : {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-                         FE_INEXACT, FE_ALL_EXCEPT}) {
+                         FE_INEXACT, GMATH_TEST_EXCEPTIONS}) {
           if (!Check(e, f, mode, seed)) {
             return;
           }

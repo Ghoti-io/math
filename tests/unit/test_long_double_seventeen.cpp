@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: LGPL-3.0-only
  * Copyright (C) 2026 Corey Pennycuff */
 #include <ghoti.io/math/basic.h>
+#include "fp_controls.h"
 #include <ghoti.io/math/elementary.h>
 #include "test_helpers.h"
 #include <cfenv>
 #include <cerrno>
 TEST(LongDoubleSeventeen, ExactIdentities) {
-  fenv_t saved;ASSERT_EQ(fegetenv(&saved),0);feclearexcept(FE_ALL_EXCEPT);errno=173;
+  fenv_t saved;ASSERT_EQ(fegetenv(&saved),0);feclearexcept(GMATH_TEST_EXCEPTIONS);errno=173;
   EXPECT_EQ(gmath_sinl(-0.0L),0.0L);EXPECT_EQ(gmath_copysignl(1.0L,gmath_sinl(-0.0L)),-1.0L);
   EXPECT_EQ(gmath_cosl(0.0L),1.0L);EXPECT_EQ(gmath_tanl(-0.0L),0.0L);
   EXPECT_EQ(gmath_asinl(-0.0L),0.0L);EXPECT_EQ(gmath_acosl(1.0L),0.0L);
@@ -19,11 +20,11 @@ TEST(LongDoubleSeventeen, ExactIdentities) {
   EXPECT_EQ(gmath_lgammal(1.0L),0.0L);EXPECT_EQ(gmath_lgammal(2.0L),0.0L);
   EXPECT_EQ(gmath_erfl(__builtin_infl()),1.0L);EXPECT_EQ(gmath_erfcl(__builtin_infl()),0.0L);
   EXPECT_EQ(gmath_erfcl(-__builtin_infl()),2.0L);EXPECT_EQ(gmath_tanhl(-__builtin_infl()),-1.0L);
-  EXPECT_EQ(fetestexcept(FE_ALL_EXCEPT),0);EXPECT_EQ(errno,173);EXPECT_EQ(fesetenv(&saved),0);
+  EXPECT_EQ(fetestexcept(GMATH_TEST_EXCEPTIONS),0);EXPECT_EQ(errno,173);EXPECT_EQ(fesetenv(&saved),0);
 }
 TEST(LongDoubleSeventeen, DomainPolesAndState) {
   fenv_t saved;ASSERT_EQ(fegetenv(&saved),0);ASSERT_EQ(fesetround(FE_DOWNWARD),0);
-  feclearexcept(FE_ALL_EXCEPT);errno=173;
+  feclearexcept(GMATH_TEST_EXCEPTIONS);errno=173;
   long double invalid[]={gmath_sinl(__builtin_infl()),gmath_cosl(__builtin_infl()),gmath_tanl(__builtin_infl()),
     gmath_asinl(2.0L),gmath_acosl(-2.0L),gmath_acoshl(0.0L),gmath_atanhl(2.0L),gmath_tgammal(-2.0L)};
   for(long double x:invalid)EXPECT_TRUE(x!=x);

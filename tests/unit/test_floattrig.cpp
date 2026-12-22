@@ -3,6 +3,7 @@
  * Copyright 2026 by Corey Pennycuff
  */
 #include "test_helpers.h"
+#include "fp_controls.h"
 #include <ghoti.io/math/elementary.h>
 #include <cerrno>
 #include <cfenv>
@@ -303,11 +304,11 @@ bool WithinOneUlp(float y, const Entry & entry) {
 }
 
 int SeedFlags(int seed) {
-  std::feclearexcept(FE_ALL_EXCEPT);
+  std::feclearexcept(GMATH_TEST_EXCEPTIONS);
   if (seed) {
     EXPECT_EQ(std::feraiseexcept(seed), 0);
   }
-  return std::fetestexcept(FE_ALL_EXCEPT);
+  return std::fetestexcept(GMATH_TEST_EXCEPTIONS);
 }
 float CheckCall(const Function & function, uint32_t input, int mode, int seed = 0) {
   // Keep the raw input local. A float-returning bit constructor can quiet an
@@ -318,7 +319,7 @@ float CheckCall(const Function & function, uint32_t input, int mode, int seed = 
   errno = E2BIG;
   float result = function.fn(argument);
   int got_errno = errno, got_mode = std::fegetround();
-  int flags = std::fetestexcept(FE_ALL_EXCEPT);
+  int flags = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
   uint32_t a = input & ~kSign, r = Bits(result) & ~kSign;
   int required = 0, allowed = 0;
   if (a >= kInf) {
@@ -463,7 +464,7 @@ TEST(Floattrig, ErrnoModeAndEveryIncomingFlagArePreserved) {
   for (int mode : {FE_TONEAREST, FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO}) {
     ASSERT_EQ(std::fesetround(mode), 0);
     for (int seed : {0, FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW, FE_UNDERFLOW,
-             FE_INEXACT, FE_ALL_EXCEPT}) {
+             FE_INEXACT, GMATH_TEST_EXCEPTIONS}) {
       for (const auto & function : kFunctions) {
         for (uint32_t input : StateValues()) {
           (void)CheckCall(function, input, mode, seed);

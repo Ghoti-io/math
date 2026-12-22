@@ -17,6 +17,8 @@ dir="${2:?usage: check-corpus-hash.sh PROBE CORPUS_DIR HASH_FILE}"
 file="${3:?usage: check-corpus-hash.sh PROBE CORPUS_DIR HASH_FILE}"
 
 got="$("$probe" "$dir")" || { printf 'check-corpus-hash: the probe failed\n' >&2; exit 1; }
+# A Windows probe ends its lines with CR LF.
+got=$(printf '%s\n' "$got" | tr -d '\r')
 got_hash=$(printf '%s\n' "$got" | awk '$1=="math.trig.hash"{print $2}')
 got_count=$(printf '%s\n' "$got" | awk '$1=="math.trig.count"{print $2}')
 want_hash=$(awk '$1=="hash"{print $2}' "$file" 2>/dev/null)

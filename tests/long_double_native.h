@@ -4,6 +4,7 @@
 #ifndef GMATH_LONG_DOUBLE_NATIVE_H
 #define GMATH_LONG_DOUBLE_NATIVE_H
 #include <ghoti.io/math/basic.h>
+#include "fp_controls.h"
 #include <float.h>
 #include <stdint.h>
 #include <string.h>
@@ -91,11 +92,11 @@ static int ldn_corpus(const char *directory,int print) {
   while ((parsed=fscanf(file,"%u %u %" SCNx64 " %" SCNx64 " %" SCNx64 " %" SCNx64 " %u %u %u %" SCNx64 " %" SCNx64 " %" SCNx64 " %" SCNx64 " %d %u",&fmt,&op,&a.hi,&a.lo,&b.hi,&b.lo,&mode,&pc,&inc,&r.hi,&r.lo,&w.hi,&w.lo,&e,&flags))==15) {
     if ((fmt!=64 && fmt!=80 && fmt!=128 && fmt!=106) || op>=15 || mode>=4 || (pc!=0 && pc!=2 && pc!=3) || inc>31 || flags>31) {status=1;break;}
     if(fmt!=LDN_FORMAT)continue;
-    if(fesetround(modes[mode]) || feclearexcept(FE_ALL_EXCEPT)){status=1;break;}
+    if(fesetround(modes[mode]) || feclearexcept(GMATH_TEST_EXCEPTIONS)){status=1;break;}
     if(inc)feraiseexcept(((inc&1)?FE_INVALID:0)|((inc&2)?FE_DIVBYZERO:0)|((inc&4)?FE_INEXACT:0)|((inc&8)?FE_UNDERFLOW:0)|((inc&16)?FE_OVERFLOW:0));
     ldn_raw whole={0,0};int exponent=0;errno=173;
     ldn_raw got=ldn_call((int)op,a,b,&whole,&exponent);int err=errno;
-    int f=fetestexcept(FE_ALL_EXCEPT);
+    int f=fetestexcept(GMATH_TEST_EXCEPTIONS);
     unsigned actual=((f&FE_INVALID)?1u:0u)|((f&FE_DIVBYZERO)?2u:0u)|((f&FE_INEXACT)?4u:0u)|((f&FE_UNDERFLOW)?8u:0u)|((f&FE_OVERFLOW)?16u:0u);
     if ((op!=13 && (got.hi!=r.hi || got.lo!=r.lo)) || (op==11 && (whole.hi!=w.hi || whole.lo!=w.lo)) || exponent!=e || actual!=flags || err!=173) {fprintf(stderr,"long-double native corpus: row %lu op%u rejected\n",count,op);status=1;break;}
     if(op==13)got.hi=got.lo=0;

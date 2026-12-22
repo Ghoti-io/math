@@ -10,6 +10,7 @@
  */
 
 #include "number_util.h"
+#include "fp_controls.h"
 
 #include <cmath>
 #include <random>
@@ -282,14 +283,14 @@ TEST(DigitsEnvironment, NoRoundingModeChangesADigitOrRaisesAnException) {
   std::vector<std::string> want;
   for (int mode : number_util::kRoundingModes) {
     ASSERT_EQ(std::fesetround(mode), 0);
-    std::feclearexcept(FE_ALL_EXCEPT);
+    std::feclearexcept(GMATH_TEST_EXCEPTIONS);
     std::vector<std::string> got;
     for (double x : values) {
       got.push_back(Fraction(x, 20));
       got.push_back(Significant(x, 7));
       got.push_back(Radix(x, 7));
     }
-    int raised = std::fetestexcept(FE_ALL_EXCEPT);
+    int raised = std::fetestexcept(GMATH_TEST_EXCEPTIONS);
     std::fesetround(FE_TONEAREST);
     EXPECT_EQ(raised, 0);
     if (want.empty()) {
