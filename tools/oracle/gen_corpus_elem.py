@@ -50,7 +50,10 @@ The inputs, by function (see the functions below for the details):
           exponents, odd and even, up to 2^53 and beyond; huge exponents with
           bases close to 1; exponents chosen so that the result is near the
           overflow, the underflow and the subnormal thresholds; typical,
-          wide-range and half-integer exponents
+          wide-range and half-integer exponents; and, for the correct rounding
+          (pow_rounding_inputs), every shape of an exact result and of an exact
+          midpoint with its neighbors, results next to 1, the edges of the
+          range to the last bit, subnormal results and large |y log x|
   atan2   the specials crossed with the specials; all four quadrants; extreme
           ratios (past 2^1074); near an axis; near the diagonal; every table
           row and the half-way points where the nearest row changes; the
@@ -347,6 +350,8 @@ def mpf_to_double_floor(v, direction):
 # "Worst cases for correct rounding of the elementary functions in double
 # precision" (2001), tables 4 and 5: the exact value lies within 2^-57 to
 # 2^-104 of a unit in the last place of a double or of the midpoint of two.
+# Those of pow are the hardest of 4.9e9 random pairs: the exact value lies
+# within 2^-80 to 2^-89 of itself from the midpoint of two doubles.
 HARD = {
     "exp": (
         0xbe4ed318efb627ea, 0xbd14000000000032, 0xbcc0000000000001, 0x3cafffffffffffff,
@@ -355,6 +360,13 @@ HARD = {
     "log": (
         0x202ea71d85cee020, 0x27f9476e304cd7c7, 0x31726e9c4d327960, 0x3dc613955dc802f8,
         0x6a562a88613629b6,
+    ),
+    "pow": (
+        (0x40620ebf64666e6a, 0x401888465d9018f0), (0x3f15647984222ef4, 0xc02cf8a6a8991bf5),
+        (0x40b407d4f7e713e8, 0x40149ab174b72044), (0x5c5d1d75a5087148, 0xc0012b18626f14d8),
+        (0x1173bd853bff5c82, 0x3ff4af66a7f003ad), (0x3fb9b126c84886d2, 0xc02b90658efcfe48),
+        (0x3fefc6b511be9bf5, 0x40f58efbb860511a), (0x386cb0c2637f9756, 0x401dee27074eccf1),
+        (0x3efa5787009c0e5c, 0x402dbb98fde2a6a4), (0x40b7fa0324f7ef2d, 0x40534e3bf0ed6eaa),
     ),
 }
 
@@ -373,15 +385,6 @@ HARD = {
 # not visible.
 # ---------------------------------------------------------------------------
 WITNESSES = {
-    "pow": (
-        (0x3fefe3922cfb12b6, 0x4105f57c8ad85df8),  # pow R0 up one ulp
-        (0x3ff012bf0ef98a91, 0xc0f49286e50666c0),  # pow R0 up one ulp
-        (0x3ff01fb4523a2a0b, 0xc0f223700ceebde5),  # pow R2 up one ulp
-        (0x3ff01d8c5ccb2eeb, 0xc0f390f5160bfdd4),  # pow R2 up one ulp
-        (0x3fefeccffa5388c6, 0x4108c2af7fd82203),  # pow R0 down one ulp
-        (0x3fefec5b27d395fd, 0xc10bb7f4ba80b10e),  # pow R0 down one ulp
-        (0x3fefdebd758dcb12, 0xc0fa903186b7a9aa),  # pow R1 down one ulp
-    ),
     "atan2": (
         (0x3fc60f2d9768aaf3, 0x3ff724614cdd2819),  # atan2 P0 up one ulp
         (0x3fc9b0b501e27de3, 0x3ffbd204598a0b1b),  # atan2 P0 up one ulp
@@ -825,9 +828,132 @@ def pow_inputs(rng, size):
         add(lu(rng, 2.0 ** -3, 2.0 ** 3), float(rng.choice((-3, -2, -1, 1, 2, 3, 4, 5))))
     for _ in range(size["pow_pow2"]):
         add(math.ldexp(1.0, rng.randrange(-1074, 1024)), uni(rng, -1.0, 1.0))
-    for w in WITNESSES["pow"]:
+    # x next to 1 with |y| of about 2^17 to 2^20
+    for w in ((0x3fefe3922cfb12b6, 0x4105f57c8ad85df8), (0x3ff012bf0ef98a91, 0xc0f49286e50666c0),
+              (0x3ff01fb4523a2a0b, 0xc0f223700ceebde5), (0x3ff01d8c5ccb2eeb, 0xc0f390f5160bfdd4),
+              (0x3fefeccffa5388c6, 0x4108c2af7fd82203), (0x3fefec5b27d395fd, 0xc10bb7f4ba80b10e),
+              (0x3fefdebd758dcb12, 0xc0fa903186b7a9aa)):
         add(double_of(w[0]), double_of(w[1]))
+    pow_rounding_inputs(rng, size, add)
     return I.items
+
+
+def pow_exact_pair(s, t, n, q):
+    """(x, y) with x^y = (s 2^t)^n exactly: x = (s 2^t)^q, y = n/q; None if x is not a
+    double.  Computed in integers and rationals."""
+    x = (Fraction(s) * Fraction(2) ** t) ** q
+    if not Fraction(2) ** -1074 <= x < Fraction(2) ** 1024:
+        return None
+    d = x.numerator / x.denominator
+    return (d, n / q) if Fraction(d) == x else None
+
+
+def odd_root_floor(bits, n):
+    """The largest s with s^n < 2^bits."""
+    s = int(gmpy2.iroot(gmpy2.mpz(2) ** bits - 1, n)[0])
+    return s
+
+
+def pow_rounding_inputs(rng, size, add):
+    """The arguments that correct rounding turns on.  x^y is a double or the midpoint of two
+    only for x = (s 2^t)^q, y = n/q with s odd, q a power of two and n odd unless q = 1; for
+    s >= 3, n > 0 and s^n < 2^54, so q <= 32 and n <= 34 (exp_log.c, gmath_cr_pow_exact)."""
+    exact = []
+
+    def add_exact(s, t, n, q):
+        pair = pow_exact_pair(s, t, n, q)
+        if pair is not None:
+            exact.append(pair)
+
+    for q in (1, 2, 4, 8, 16, 32):
+        for n in range(1, 36, 1 if q == 1 else 2):
+            top = min(odd_root_floor(54, n), odd_root_floor(53, q))
+            low = odd_root_floor(53, n) + 1  # s^n has 54 bits from here on: a midpoint
+            for _ in range(size["pow_shape"]):
+                # anywhere, and with a result of 54 bits where there is one
+                s = 2 * rng.randrange(1, max(2, (top + 1) // 2)) + 1
+                add_exact(s, rng.randrange(-60, 40) // q, n, q)
+                if low <= top:
+                    s = min(top, rng.randrange(low, top + 1) | 1)
+                    add_exact(s, rng.randrange(-60, 40) // q, n, q)
+                    # the same at the bottom of the normal and in the subnormal range, and at the top
+                    add_exact(s, -(rng.randrange(1040, 1080) // n), n, q)
+                    add_exact(s, rng.randrange(960, 975) // n, n, q)
+                add_exact(s, -(rng.randrange(1000, 1090) // n), n, q)
+            # s^n of one bit too many: neither
+            add_exact(top + 1 + top % 2, 0, n, q)
+        for _ in range(4 * size["pow_shape"]):
+            n = 2 * rng.randrange(0, 20 * q) + 1
+            add_exact(1, rng.choice((-1, 1)) * rng.randrange(1, 40), rng.choice((-1, 1)) * n, q)
+    # the exact midpoints of two subnormals: an odd multiple of 2^-1075, and 1075 = 5 5 43
+    for q in (1, 2, 4):
+        for s in [3, 5, 1549, 1551] + [2 * rng.randrange(1, 776) + 1 for _ in range(size["pow_shape"])]:
+            add_exact(s, -215, 5, q)
+            add_exact(s, -214, 5, q)
+    for q in (1, 2, 4, 8, 16):
+        add_exact(3, -43, 25, q)
+    for n in (1, 5, 25, 43, 215, 1075):
+        for q in (1, 2, 4, 8, 16, 32, 64):
+            add_exact(1, -1075 // n, n, q)
+            add_exact(1, 1075 // n, -n, q)
+    for x, y in exact:
+        add(x, y)
+        if y == math.floor(y):
+            add(-x, y)
+    for x, y in rng.sample(exact, min(len(exact), size["pow_neighbors"])):
+        for x2 in (math.nextafter(x, 0.0), math.nextafter(x, INF)):
+            if 0.0 < x2 < INF:
+                add(x2, y)
+        for y2 in (math.nextafter(y, -INF), math.nextafter(y, INF)):
+            add(x, y2)
+
+    # results next to 1: x = 1 + i ulp, |i| small, and a simple y, itself or next to it
+    for _ in range(size["pow_one"]):
+        i = rng.randrange(1, 64)
+        x = 1.0 + i * 2.0 ** -52 if rng.getrandbits(1) else 1.0 - i * 2.0 ** -53
+        y = rng.choice((-1, 1)) * (2 * rng.randrange(0, 40) + 1) / rng.choice((1, 2, 4, 8, 16))
+        for _ in range(rng.randrange(0, 3)):
+            y = math.nextafter(y, rng.choice((-INF, INF)))
+        add(x, y)
+    # x^-x = 1 + d - d^3/2 + ... for x = 1 - d: with d = i 2^-53 the closest values to a midpoint known
+    for i in range(1, 40):
+        add(1.0 - i * 2.0 ** -53, -(1.0 - i * 2.0 ** -53))
+        add(1.0 + i * 2.0 ** -52, -(1.0 + i * 2.0 ** -52))
+    # and |y log x| from 2^-57 to 2^-50, where the result leaves 1
+    for _ in range(size["pow_one"]):
+        x = lu(rng, 2.0 ** -1000, 2.0 ** 1000) if rng.getrandbits(1) else 1.0 + uni(rng, -0.01, 0.01)
+        if x != 1.0:
+            add(x, lu(rng, 2.0 ** -57, 2.0 ** -50, True) / math.log(x))
+
+    # the edges of the range, to the last bits of y
+    two = mp.mpf(2)
+    edges = (mp.log(two ** 1024 - two ** 970), -1022 * mp.log(two), -1075 * mp.log(two),
+             mp.log(two ** -1022 - two ** -1075), mp.log(3 * two ** -1075))
+    for _ in range(size["pow_last"]):
+        x = lu(rng, 2.0 ** -40, 2.0 ** 40) if rng.getrandbits(1) else 1.0 + uni(rng, -0.01, 0.01)
+        if x == 1.0:
+            continue
+        for edge in edges:
+            y = mpf_to_double_floor(edge / mp.log(mp.mpf(x)), -1)
+            add(x, y)
+            add(x, math.nextafter(y, INF))
+    # subnormal results, some of an odd or even negative power
+    for _ in range(size["pow_subnormal"]):
+        x = lu(rng, 2.0 ** -60, 2.0 ** 60) if rng.getrandbits(1) else 1.0 + uni(rng, -0.01, 0.01)
+        if abs(math.log(x)) < 1e-12:
+            continue
+        y = uni(rng, -745.2, -708.3) / math.log(x)
+        add(x, y)
+        n = float(round(y))
+        if n != 0:
+            add(-math.exp(uni(rng, -745.2, -708.3) / n), n)
+    # large |y log x| over the range of x
+    for _ in range(size["pow_large"]):
+        x = rng.choice((lu(rng, 2.0 ** -1000, 2.0 ** 1000), lu(rng, 0.25, 4.0), 1.0 + uni(rng, -1.0, 1.0) * 2.0 ** -rng.randrange(6, 45)))
+        if x != 1.0:
+            add(x, rng.choice((-1, 1)) * uni(rng, 500.0, 708.0) / math.log(x))
+    for w in HARD["pow"]:
+        add(double_of(w[0]), double_of(w[1]))
 
 
 def atan2_inputs(rng, size):
@@ -972,14 +1098,16 @@ def hypot_inputs(rng, size):
 COMMITTED = dict(exp_half=60, exp_n=300, exp_uniform=1500, exp_small=600, exp_unit=300, exp_sub=500, exp_over=300,
                  log_ulps=300, log_near1=800, log_uniform=500, log_wide=1500, log_sub=500, log_mid=500,
                  pow_neg=500, pow_near1=250, pow_edge=900, pow_typ=2500, pow_wide=1000, pow_half=400, pow_small_y=300,
-                 pow_sub_x=200, pow_small_int=300, pow_pow2=200,
+                 pow_sub_x=200, pow_small_int=300, pow_pow2=200, pow_shape=3, pow_neighbors=500, pow_one=400,
+                 pow_last=60, pow_subnormal=500, pow_large=800,
                  atan2_quad=1500, atan2_ang=1500, atan2_ratio=1000, atan2_sub=300, atan2_axis=500, atan2_diag=150,
                  atan2_direct=500, atan2_x1=150,
                  hypot_ang=1500, hypot_ratio=700, hypot_spread=1200, hypot_exp=500, hypot_near=500, hypot_scaled=400)
 FRESH = dict(exp_half=8, exp_n=40, exp_uniform=500, exp_small=200, exp_unit=100, exp_sub=150, exp_over=100,
              log_ulps=40, log_near1=250, log_uniform=250, log_wide=500, log_sub=150, log_mid=200,
              pow_neg=120, pow_near1=60, pow_edge=250, pow_typ=900, pow_wide=350, pow_half=150, pow_small_y=100,
-             pow_sub_x=60, pow_small_int=100, pow_pow2=60,
+             pow_sub_x=60, pow_small_int=100, pow_pow2=60, pow_shape=1, pow_neighbors=150, pow_one=150,
+             pow_last=20, pow_subnormal=200, pow_large=300,
              atan2_quad=500, atan2_ang=500, atan2_ratio=350, atan2_sub=100, atan2_axis=150, atan2_diag=40,
              atan2_direct=200, atan2_x1=50,
              hypot_ang=500, hypot_ratio=250, hypot_spread=400, hypot_exp=150, hypot_near=150, hypot_scaled=120)

@@ -8,15 +8,15 @@
 # Ghoti.io Math is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Lesser General Public License version 3 as
 # published by the Free Software Foundation.
-"""Compute the tables and polynomials of gmath_exp, gmath_log and gmath_pow and
-print src/elementary/explog_tables.h.
+"""Compute the tables of the exponentials and logarithms, and the polynomial of
+gmath_exp2 and the float exponentials, and print src/elementary/explog_tables.h.
 
 Runs in the pinned oracle image (tools/oracle/oracle.py fit-explog, `make
 oracle-fit`).  Everything printed is computed here with mpmath at 240 bits; no
 library's tables or code were read.  The methods are Tang's table-driven exp
 and log (Tang, "Table-driven implementation of the exponential function in
 IEEE floating-point arithmetic", 1989, and "... of the logarithm function",
-1990; Muller, Elementary Functions, chapters 4 to 6), and the polynomials are
+1990; Muller, Elementary Functions, chapters 4 to 6), and the polynomial is
 fitted by Lawson's iteratively reweighted least squares, a published minimax
 method.
 
@@ -32,7 +32,7 @@ has a short multiplier c_j (26 bits, about 1/mid) so that z = m c_j - 1 is
 computed exactly in two parts, and t_j = -log c_j as a double-double with
 T_HI a multiple of 2^-41.  The two rows that touch 1.0 have c = 1 and t = 0, so
 that log x for x near 1 is log1p(z) with z = x - 1 exact and no cancellation.
-log m = t_j + log1p(z); pow uses log1p z = z - z^2/2 + z^3 R(z), R of degree 6.
+log m = t_j + log1p(z), whose series is in the sources.
 """
 
 import sys
@@ -137,13 +137,6 @@ def main():
     sys.stderr.write("rows with c = 1: %s\n" % ones)
     assert ones == [74, 75]
 
-    zlo, zhi = -mpf(2) ** -8 * mpf("1.01"), mpf(2) ** -7 * mpf("1.01")
-
-    def r3(z):
-        return (log(1 + z) - z + z * z / 2) / z**3
-
-    powc = fit("pow: (log1p z - z + z^2/2)/z^3", r3, 6, zlo, zhi, lambda z: z * z, m=120)
-
     out = []
     w = out.append
     w(HEADER)
@@ -188,9 +181,6 @@ def main():
     w("/* The two rows that contain 1.0, with c = 1 and t = 0. */")
     w("#define GMATH_LOG_ONE_ROW_LO 74")
     w("#define GMATH_LOG_ONE_ROW_HI 75")
-    w("/* log1p z = z - z^2/2 + z^3 (R0 + R1 z + ... + R6 z^6), -2^-8 <= z <= 2^-7, for pow. */")
-    w("#define GMATH_LOG_DD_DEGREE 6")
-    w("static const double gmath_log_dd_poly[GMATH_LOG_DD_DEGREE + 1] = {%s};" % ", ".join(hexd(c) for c in powc))
     w("")
     w("/* c, t_hi, t_lo, 0: row j covers the m whose offset bits have top seven bits j; z = m c - 1, log m = t + log1p z. */")
     w("GMATH_ALIGN16 static const double gmath_log_rows[1 << GMATH_LOG_ROW_BITS][4] = {")

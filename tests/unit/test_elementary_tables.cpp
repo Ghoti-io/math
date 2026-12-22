@@ -33,7 +33,6 @@
 #undef gmath_logf
 #undef gmath_log10f
 #undef gmath_log2f
-#undef gmath_pow
 #undef gmath_atan2
 #undef gmath_atanf
 #undef gmath_atan2f
@@ -46,7 +45,6 @@
 #define gmath_logf test_copy_of_gmath_logf
 #define gmath_log10f test_copy_of_gmath_log10f
 #define gmath_log2f test_copy_of_gmath_log2f
-#define gmath_pow test_copy_of_gmath_pow
 #define gmath_atan2 test_copy_of_gmath_atan2
 #define gmath_atanf test_copy_of_gmath_atanf
 #define gmath_atan2f test_copy_of_gmath_atan2f
@@ -173,10 +171,8 @@ TEST(ElementaryTables, ConstantsAreTheirDefinitions) {
   // 128/ln2 to a unit in the last place.
   DD inv = Div(DD{128.0, 0.0}, kLn2);
   EXPECT_LT(RelDiff(DD{GMATH_EXP_INV_LN2_N, 0.0}, inv), 0x1p-53);
-  // The magic number, and the thresholds the code states.
+  // The magic number the code states.
   EXPECT_EQ(GMATH_EXP_MAGIC, 0x1.8p52);
-  EXPECT_GT(GMATH_EXP_CERTAIN_OVER, 709.782712893384);
-  EXPECT_LT(GMATH_EXP_CERTAIN_UNDER, -745.1332191019412);
 }
 
 TEST(ElementaryTables, ExpTableMatchesTwoToTheJOver128) {
@@ -216,7 +212,7 @@ TEST(ElementaryTables, LogRowsAreMinusLogOfTheirMultiplier) {
     const double* row = gmath_log_rows[j];
     double c = row[0];
     // c has 26 significant bits: m_hi (27 bits) times c is an exact product.
-    EXPECT_EQ(gmath_bits(c) & GMATH_LOG_LOW_MASK, 0u) << "row " << j << ": c has more than 26 bits";
+    EXPECT_EQ(gmath_bits(c) & 0x3ffffffu, 0u) << "row " << j << ": c has more than 26 bits";
     // the row's interval of m: c m - 1 is small on it
     double lo = gmath_double(GMATH_LOG_OFF + (static_cast<uint64_t>(j) << 45));
     double hi = gmath_double(GMATH_LOG_OFF + (static_cast<uint64_t>(j + 1) << 45));
@@ -243,30 +239,6 @@ TEST(ElementaryTables, LogRowsAreMinusLogOfTheirMultiplier) {
   EXPECT_EQ(gmath_log_rows[GMATH_LOG_ONE_ROW_LO][0], 1.0);
   EXPECT_EQ(gmath_log_rows[GMATH_LOG_ONE_ROW_HI][0], 1.0);
   EXPECT_EQ(gmath_double(GMATH_LOG_OFF + (static_cast<uint64_t>(GMATH_LOG_ONE_ROW_HI) << 45)), 1.0);
-}
-
-TEST(ElementaryTables, LogPolynomialsOverTheirRange) {
-  // log1p z = z - z^2/2 + z^3 R(z) (pow), -2^-8 <= z <= 2^-7.
-  const double* r = gmath_log_dd_poly;
-  double worst_dd = 0.0;
-  for (int i = -1000; i <= 1000; i++) {
-    double z = (i < 0 ? 0x1p-8 : 0x1p-7) * 1.01 * i / 1000.0;
-    if (z == 0.0) {
-      continue;
-    }
-    DD one_z = Add(DD{1.0, 0.0}, DD{z, 0.0});
-    DD lg = LogSeries(one_z);
-    double z2 = z * z, z4 = z2 * z2;
-    double poly = ((r[0] + r[1] * z) + (r[2] + r[3] * z) * z2) + ((r[4] + r[5] * z) + r[6] * z2) * z4;
-    double t = (z * z2) * poly;
-    // log1p z - z + z^2/2 against z^3 R(z), relative to z (the part that is double)
-    DD zz = Mul(DD{z, 0.0}, DD{z, 0.0});
-    DD rest = Add(Sub(lg, DD{z, 0.0}), DD{0.5 * zz.hi, 0.5 * zz.lo});
-    double e2 = std::fabs(t - (rest.hi + rest.lo)) / std::fabs(z);
-    worst_dd = std::fmax(worst_dd, e2);
-  }
-  std::printf("  pow's cubic term: worst error relative to z 2^%.1f\n", std::log2(worst_dd));
-  EXPECT_LT(worst_dd, 0x1p-66);
 }
 
 TEST(ElementaryTables, Log2FloatKernelHasSubUlpReserve) {
@@ -377,43 +349,8 @@ TEST(ElementaryTables, HypotReciprocalSquareRootStart) {
   }
 }
 
-TEST(ElementaryTables, IndicesAreInRangeForEveryArgument) {
-  // log: every positive normal bit pattern's row is inside the table, and m is in [0.707, 1.414)
-  const uint64_t xs[] = {0x0010000000000000ull, 0x0010000000000001ull, 0x3fe6a00000000000ull, 0x3fe69fffffffffffull,
-      0x3ff0000000000000ull, 0x3fefffffffffffffull, 0x3ff6a00000000000ull, 0x7fefffffffffffffull, 0x7fe0000000000000ull,
-      0x3ff6a00000000001ull, 0x3ff6a0000000000full};
-  for (uint64_t xb : xs) {
-    int e;
-    double zh, zl;
-    const double* row = log_front(xb, &e, &zh, &zl);
-    EXPECT_GE(row, &gmath_log_rows[0][0]) << std::hex << xb;
-    EXPECT_LT(row, (&gmath_log_rows[0][0] + 128 * 4)) << std::hex << xb;
-    EXPECT_LT(std::fabs(zh), 0x1p-6) << std::hex << xb;
-  }
-  uint64_t s = 0x9e3779b97f4a7c15ull;
-  for (int i = 0; i < 200000; i++) {
-    s = s * 6364136223846793005ull + 1442695040888963407ull;
-    uint64_t xb = (s & 0x7fffffffffffffffull) | 0x0010000000000000ull;
-    if ((xb >> 52) == 0x7ff) {
-      continue;
-    }
-    int e;
-    double zh, zl;
-    const double* row = log_front(xb, &e, &zh, &zl);
-    ASSERT_GE(row, &gmath_log_rows[0][0]);
-    ASSERT_LT(row, (&gmath_log_rows[0][0] + 128 * 4));
-    ASSERT_LT(std::fabs(zh), 0x1p-6) << std::hex << xb;
-    // x = 2^e m with z the reduced argument: reconstruct and compare
-    double x = gmath_double(xb);
-    double m = x * std::ldexp(1.0, -e);
-    EXPECT_GE(m, 0.707);
-    EXPECT_LT(m, 1.4143);
-    DD cm = Mul(DD{row[0], 0.0}, DD{m, 0.0});
-    DD zexact = Sub(cm, DD{1.0, 0.0});
-    DD zdiff = Sub(zexact, DD{zh, zl});
-    EXPECT_LT(std::fabs(zdiff.hi + zdiff.lo), 0x1p-100) << std::hex << xb;
-  }
-  // exp: n and (j, k) agree, for every n an argument can give
+TEST(ElementaryTables, ExpIndexSplitsForEveryArgument) {
+  // n and (j, k) agree, for every n an argument can give
   for (int n = -140000; n <= 131100; n++) {
     unsigned j = static_cast<unsigned>(n) & 127u;
     int k = n >> 7;

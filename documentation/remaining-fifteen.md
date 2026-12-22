@@ -33,7 +33,7 @@ are erf magnitude 7, erfc magnitude 28, positive tgamma 172, and negative
 noninteger tgamma at or below -256. Negative integer poles dispatch first.
 
 Powf classifies raw Float operands, widens finite values by integer packing,
-reuses this project's unchanged Double pow, and packs the final Float in
+reuses this project's Double pow, and packs the final Float in
 integers. Signaling NaNs take priority over unit-base/zero-exponent identities;
 quiet-NaN identities follow the existing power ladder. Narrowing contributes
 Float inexact/range flags explicitly. Exact dyadic powers dispatch before the

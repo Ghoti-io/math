@@ -54,12 +54,12 @@ Every other finite nonzero input requires inexact, including other exact cubes.
 General correct rounding and directed numerical accuracy are not promised.
 
 
-`gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`, `gmath_log2` and `gmath_log10` on
-`double` (`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest to the exact
-value, ties to even, for every argument (`documentation/design.md` says what that rests on, and
-which step is not proven for `expm1` and `log10`). `gmath_sin`,
-`gmath_cos`, `gmath_tan`, `gmath_atan2`, `gmath_pow` and `gmath_hypot` are within 1 ulp of the
-true value (measured at most 0.57 ulp, apart from results in the subnormal range of `pow` and
+`gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`, `gmath_log2`, `gmath_log10` and
+`gmath_pow` on `double` (`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest
+to the exact value, ties to even (`documentation/design.md` says what that rests on, and
+which step is not proven for `expm1`, `log10` and `pow`). `gmath_sin`,
+`gmath_cos`, `gmath_tan`, `gmath_atan2` and `gmath_hypot` are within 1 ulp of the
+true value (measured at most 0.57 ulp, apart from results in the subnormal range of
 `hypot`, which are rounded twice and are within 0.75). All give the same bits on every target, using
 IEEE operations in a fixed order and integer arithmetic, with the special values and exceptions
 of C99 Annex F.
@@ -88,8 +88,8 @@ tininess after rounding, as documented in `basic.h` and `documentation/design.md
 * `exp` and `log`: Tang's table-driven reductions in double with a proven error bound and a
   rounding test, and a 256-bit evaluation for the few arguments the test cannot decide
   (`documentation/design.md`).
-* `pow`: `exp(y log x)` with the logarithm as a double-double accurate to 2^-67, so a result
-  that is exactly representable (`3^5`, `2^-1074`) is returned exactly.
+* `pow`: `exp(y log x)` in the same way, with the logarithm as a double-double accurate to 2^-79.
+  Results that are doubles, or midpoints of two, are recognized and rounded in integers.
 * `atan2`: the octant reflection added in a double-double to a table-driven arctangent of the
   quotient, whose remainder is formed exactly.
 * `hypot`: the squares as exact sums, the correctly rounded `gmath_sqrt` of their sum and one

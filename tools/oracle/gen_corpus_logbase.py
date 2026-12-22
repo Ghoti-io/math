@@ -181,7 +181,7 @@ def inputs(single, seed, count, fresh):
     for k in range(fraction):
         near(1 << k)
         add((1 << (k + 1)) - 1)
-    # log_front's normalized table boundaries, exactly projected to the target
+    # the logarithm's normalized table boundaries, exactly projected to the target
     # input format, and their immediate neighbors in that format.
     for j in range(129):
         d = value(0x3fe6a00000000000 + (j << 45))

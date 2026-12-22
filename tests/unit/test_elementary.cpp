@@ -41,21 +41,21 @@ namespace {
 // moves no result of the corpus by more than a rounding and is caught by the
 // committed hash and the table tests instead; see tools/check-planted-elem.py.)
 //
-// exp and log are correctly rounded (0.5 ulp; testCorrect_rounding holds them to it bit for bit).
+// exp, log and pow are correctly rounded (0.5 ulp; testCorrect_rounding holds them to it bit for bit).
 // The others are table-driven with a correction in double, so they are not always the correctly
 // rounded result.  Measured, in ulp of the exact value (story 4, 2026-10-18; the largest error of
 // results of normal size, and on the next line that of results in the subnormal range, which are
 // rounded twice (once to 53 bits and once by the scaling):
 //
 //                                   atan2    exp      log      pow      hypot
-//   committed corpus                0.5345   0.5000   0.5000   0.5084   0.5000
-//     subnormal results             0.46     0.50     -        0.70     0.50
+//   committed corpus                0.5345   0.5000   0.5000   0.5000   0.5000
+//     subnormal results             0.46     0.50     -        0.50     0.50
 //   twelve `oracle.py fresh` samples (8,400 .. 10,500 entries each)
-//                                   0.5545   0.5000   0.5000   0.5084   0.5000
-//     subnormal results             0.47     0.50     -        0.75     0.50
+//                                   0.5545   0.5000   0.5000   0.5000   0.5000
+//     subnormal results             0.47     0.50     -        0.50     0.50
 //   150,000 random arguments in each of 4 to 6 distributions per function (seeds 1, 2, 77)
-//                                   0.5532   0.5000   0.5000   0.5077   0.5000
-//     subnormal results             -        0.50     -        0.74     0.75
+//                                   0.5532   0.5000   0.5000   0.5000   0.5000
+//     subnormal results             -        0.50     -        0.50     0.75
 //
 // kTight is held on the committed corpus, 0.01 above its measured worst case; a sample drawn today may
 // hold a new worst case a little above the old ones, so it is held to tight_fresh, 0.01 above the worst
@@ -67,7 +67,7 @@ constexpr double kContract = 1.0;
 #define BOUNDS_ATAN2 {0.545, 0.565, 0.51}
 #define BOUNDS_EXP {0.5, 0.5, 0.5}
 #define BOUNDS_LOG {0.5, 0.5, 0.5}
-#define BOUNDS_POW {0.518, 0.518, 0.76}
+#define BOUNDS_POW {0.5, 0.5, 0.5}
 #define BOUNDS_HYPOT {0.505, 0.505, 0.76}
 
 struct Bounds {
@@ -740,11 +740,41 @@ TEST(Elementary, PowExceptions) {
     (void)y;
     EXPECT_FALSE(f.Raised(FE_DIVBYZERO));
   }
+  // an exact subnormal result does not underflow, and an inexact one does
+  struct Tiny {
+    double x, y, result;
+    bool underflow;
+  };
+  const Tiny tiny[] = {
+      {2.0, -1074.0, kDenorm, false}, {0x1p-537, 2.0, kDenorm, false}, {0x3p-214, 5.0, 243 * 0x1p-1070, false},
+      {0x9p-428, 2.5, 243 * 0x1p-1070, false}, {0x3p-215, 5.0, 122 * kDenorm, true} /* 121.5 */,
+      {0x5p-215, 5.0, 1562 * kDenorm, true} /* 1562.5 */, {2.0, -1075.0, 0.0, true}, {2.0, -1074.5, kDenorm, true},
+      {3.0, -660.0, 0.0 /* not compared */, true}};
+  for (const Tiny & t : tiny) {
+    Flags f;
+    volatile double y = gmath_pow(t.x, t.y);
+    bool underflow = f.Raised(FE_UNDERFLOW), inexact = f.Raised(FE_INEXACT);
+    EXPECT_EQ(underflow, t.underflow) << t.x << " " << t.y;
+    EXPECT_TRUE(inexact || !t.underflow) << t.x << " " << t.y;
+    EXPECT_FALSE(f.Raised(FE_OVERFLOW));
+    if (t.x != 3.0) {
+      EXPECT_BITS(y, t.result);
+    }
+  }
+  // a result that rounds to 1 is inexact, and does not underflow however small y is
+  for (double small : {1e-300, -1e-300, kDenorm, 0x1p-66, -0x1p-64}) {
+    Flags f;
+    volatile double y = gmath_pow(3.0, small);
+    bool underflow = f.Raised(FE_UNDERFLOW), inexact = f.Raised(FE_INEXACT);
+    EXPECT_BITS(y, 1.0);
+    EXPECT_TRUE(inexact);
+    EXPECT_FALSE(underflow);
+  }
 }
 
 TEST(Elementary, PowExactResultsAreExact) {
-  // An exactly representable result must come back exactly: the error is below 0.55 ulp, and the
-  // neighbours of a representable value are a whole ulp (half an ulp below a power of two) away.
+  // An exactly representable result must come back exactly.  Every shape of one is in
+  // testCorrect_rounding (PowExactCasesAreFound).
   for (int k = -1074; k <= 1023; k++) {
     EXPECT_BITS(gmath_pow(2.0, k), std::ldexp(1.0, k));
     EXPECT_BITS(gmath_pow(0.5, -k), std::ldexp(1.0, k));

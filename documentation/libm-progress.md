@@ -1901,8 +1901,8 @@ or cross-platform performance win.
 
 ## Notes for the next numerical phase
 
-Base logarithms now retain the precision reserve in `log_dd` with generated
-split reciprocals. Their ordinary scalar-call paths remain slower than host
+Base logarithms now retain the precision reserve of the logarithm as a pair, with
+generated split reciprocals. Their ordinary scalar-call paths remain slower than host
 libm; direct base-specific tables remain a later optimization opportunity.
 
 Exp2 now uses exact reduction by multiples of 1/128 and the existing table and

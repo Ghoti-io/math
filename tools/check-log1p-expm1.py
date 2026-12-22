@@ -159,7 +159,7 @@ def main():
       'double-tiny-underflow':('    (void)gmath_underflow(0);\n  }\n  else {','    (void)0;\n  }\n  else {'),
       'double-tiny-cutoff':('#define GMATH_CR_TINY 0x1p-54','#define GMATH_CR_TINY 0x1p-52'),
       'double-saturation':('#define GMATH_CR_EXPM1_LARGE 40.0','#define GMATH_CR_EXPM1_LARGE 30.0'),
-      'double-saturation-exact':('    (void)gmath_cr_tiny(1.0); /* inexact */\n',''),
+      'double-saturation-exact':('    (void)gmath_cr_tiny(1.0); /* inexact */\n    return -1.0;','    return -1.0;'),
       'double-negative-infinity':('return x > 0 ? x : -1.0;','return x;'),
       'early-overflow-double':('0x1.62e42fefa39fp9','0x1.62e42fefa39efp9'),
       'double-pole':('  if (x == -1.0) {\n    return gmath_div_by_zero(GMATH_SIGN_BIT);','  if (x == -1.0) {\n    return gmath_double(GMATH_INF_BITS | GMATH_SIGN_BIT);'),

@@ -108,12 +108,13 @@ of the table against an independent series, and `check-planted.py` says which
 perturbations no test can see and why.
 
 
-## exp, expm1 and the logarithms: correctly rounded
+## exp, expm1, the logarithms and pow: correctly rounded
 
-`gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`, `gmath_log2` and
-`gmath_log10` (`src/elementary/exp_log.c`) return the double nearest to the exact
-value, ties to even, for every argument; for `expm1` and `log10` one step of the
-argument is not proven, as said under **Termination**. Written from
+`gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`, `gmath_log2`,
+`gmath_log10` and `gmath_pow` (`src/elementary/exp_log.c`) return the double
+nearest to the exact value, ties to even. For `expm1`, `log10` and `pow` one step
+of the argument is not proven, as said under **Termination** and **pow,
+termination**. Written from
 published algorithms and the oracle's results only: Ziv's strategy (Ziv, 1991)
 over Tang's table-driven reductions (Tang, 1989 and 1990); no library's source
 was read.
@@ -122,9 +123,10 @@ was read.
 with a bound `E` on its error, and returns when `h + (l - E)` and `h + (l + E)`
 are the same double: rounding is monotone, so that is the rounding of the exact
 value (`cr_driver.h`). Otherwise the value is computed again in a 256-bit format
-(`remaining_mp.h`), to a relative error below `2^-240`, and rounded.
+(`remaining_mp.h`), to a relative error below `2^-240` (`2^-238` for `pow`), and
+rounded.
 
-**Termination.** The exact cases are decided without the test, and nothing else
+**Termination.** For the functions of one argument the exact cases are decided without the test, and nothing else
 is a double or the midpoint of two:
 
 - `exp x` and `expm1 x` for `x != 0`, `log x` for `x != 1` and `log1p x` for
@@ -217,6 +219,84 @@ to `2^200` and truncated below `2^-255` beyond: relative error below `2^-249`.
 round below `2^-104`. `E` is the scaled bound of `log x`, which has more than that to
 spare. The slow path multiplies by a 256-bit reciprocal: below `2^-248`.
 
+**pow, exact cases.** `x^y` is often a double or the midpoint of two, and no
+precision decides those, so `gmath_cr_pow_exact` finds them in integers. Take
+`x > 0`, `x != 1` and `y != 0`, and write `x = 2^E m`, `|y| = 2^F n` with `m`, `n`
+odd, `q = 2^-F` if `F < 0`, else 1, and `N = |y| q`, an integer, odd if `q > 1`.
+If `x^y` is rational, so is `R = x^|y|`, and `R^q = x^N`. The exponent of each
+prime `p` agrees on the two sides, `q v_p(R) = N v_p(x)`, and `q` is a power of
+two while `N` is odd (or `q = 1`), so `q` divides every `v_p(x)`: `q` divides `E`,
+and `m = s^q` for an odd `s`. The converse is plain, with `R = 2^(N E/q) s^N`. So:
+
+- `s = 1` (`x` a power of two, `q | E`): `x^y = 2^(+-N E/q)`, always exact in the
+  format or below it;
+- `s >= 3` and `y < 0`: the denominator has the factor `s^N`, so neither a double
+  nor a midpoint;
+- `s >= 3` and `y > 0`: the odd part of `x^y` is `s^N`, which has at most 54 bits
+  in a double or a midpoint. That leaves `N <= 34` and, from `s^q < 2^53`,
+  `q <= 32`.
+
+This covers fractional `y` (`q > 1`), a subnormal `x` (`E` and `m` are taken from
+the value) and every kind of midpoint: 54 bits between two normal doubles; an odd
+multiple of `2^-1075` between two subnormals, which is `s = 1`, or `N = 5` or
+`25` as `N` must divide 1075 and the odd part must be below `2^53`; and the
+overflow threshold `2^970 (2^54 - 1)`, which is no perfect power, so only its
+exact comparison matters. A negative `x` with an integer `y` is `|x|^y` with a
+sign. The function takes one square root and halves `E` once per factor 2 of
+`q`, multiplies `s^N` up to 54 bits, and the result is rounded once in integers.
+It is asked before the slow path, and before the fast one where the result may be
+subnormal, so that an exact subnormal raises no underflow.
+
+**pow, fast path.** `w = y log x` as a pair, then the fast path of `exp`, whose
+reduced argument takes in the low part. An error of `log x` is multiplied by
+`|w|`, up to 746, so the logarithm carries more than above: `zh^3/3` and `zh^4/4`
+are pairs too, and only `c5 = zh^5 (1/5 - ... + zh^6/11)` is a double. Relative to
+`log x`, in the worst rows, the two that touch 1:
+
+| Term | Error |
+| --- | --- |
+| remainder of the series | `2^-80.6` |
+| rounding of `c5` | `2^-80.4` |
+| two sums of low parts, each about `u c5` | `2^-82.3` |
+| the pairs, `ln 2`, `t_lo` and the rest | below `2^-90` |
+| total | below `2^-79.2` |
+
+In the other rows `|zh| < 0.6 |log x|`, so `c5` counts less than a twentieth of
+that, and what does not shrink with it is below `2^-83 |log x|`. The product is
+exact but for its low part, `2^-104`: `w` is within `2^-79.1 |w|`. That much
+relative error enters the result besides the `2^-67` of the exponential. `E` is
+`2^-66 + 2^-78 |w|` of the value: at least twice what is proven, `2^-65.7` at the
+largest `|w|`, so the fast test fails hardly more often there.
+
+**pow, slow path.** The slow `log x`, within `2^-249`, times `y`: within `2^-239.4`
+absolutely, as `|w| <= 750`. The slow `exp` adds `2^-243`. Together below
+`2^-239`; the test uses `2^-238`.
+
+**pow, near 1 and out of range.** Below `|w| = 2^-55` the result is 1, inexact:
+half the distance to the next double is `2^-54`. `|y| < 2^-65` is always there,
+since `|log x| < 2^9.6`, and `|y| >= 2^64` always overflows or underflows, since
+`|log x| >= 2^-53` for `x != 1`. Between them neither the product nor its low part
+leaves the range. A subnormal result is rounded once, as for `exp`.
+
+**pow, termination.** What is proven: the exact cases and midpoints are those
+above and are rounded exactly; the two error bounds; and so every result for
+which either test succeeds is the correctly rounded one. What is not proven is
+that `2^-238` decides every other pair. No exhaustive search covers a function
+of two binary64 arguments, and none is claimed here. If the slow test failed, the
+rounding of the approximation would be returned: one of the two doubles around the
+value, with an error of at most `0.5 + 2^-184` ulp. The caller is not told.
+
+An estimate, not a proof: fewer than `2^122` pairs have a result that is neither
+exact, nor 1, nor out of range, and if the bits after the 54th behave as
+random ones, each is undecided with a chance of `2^-184`. The chance that even
+one such pair exists is then about `2^-62`. Random bits is an assumption that
+structured arguments break, so the family known to be closest was worked out:
+for `x = 1 - d`, `x^-x = 1 + d - d^3/2 + ...`, which for `d = 2^-53` is `2^-160`
+from the midpoint `1 + 2^-53`. A slow path of 160 bits or fewer would fail
+there; this one has 78 bits to spare. A search of 4.5 million structured pairs
+near 1 found nothing closer, and of `5 10^9` random pairs the closest was
+`2^-89` from a double or a midpoint.
+
 **Tiny arguments.** Below `2^-54`, `expm1 x` and `log1p x` round to `x`: the difference
 is below `2^-54.9 |x|`, and no midpoint is nearer than `2^-54 |x|`. They return the
 input bits, with inexact, and underflow when the result is subnormal; a zero
@@ -226,6 +306,8 @@ keeps its sign and raises nothing.
 fails for about one argument in 2000 to 4096 (exp, expm1) and fewer (the
 logarithms) over the range, and more often next to 0 (exp, expm1, log1p) and 1
 (log, log2, log10), where many values really are next to a double or a midpoint.
+For `pow` it fails for about one random pair in 5000, near the ends of the range as
+well as in the middle.
 
 **Special values** are C99 Annex F's, which are also those of ECMA-262 17th
 edition, clause 21.3, for `Math.exp`, `expm1`, `log`, `log1p`, `log2` and `log10`; the
@@ -235,6 +317,13 @@ logarithms of either zero, +0 for the logarithm of 1, and NaN below the domain.
 Annex F adds the exceptions, which ECMAScript has no way to see, and ECMA-262
 leaves every other value implementation-approximated.
 
+`pow` follows C99 F.9.4.4, in the order the standard states the cases. ECMA-262
+differs for `pow(1, NaN)` and `pow(+-1, +-inf)`, which are 1 here and NaN there; a
+caller that needs those answers the arguments itself first. A finite negative `x`
+uses `|x|` and the parity of `y`, from the bits of `y`, so a `y` past `2^53` is
+right. The cases are all in the corpus (the specials crossed with the specials)
+and in `test_elementary.cpp` row by row.
+
 **Checks.** `testCorrect_rounding` matches every MPFR corpus value bit for bit,
 through both paths separately, and requires the slow test to decide each one; the
 corpora hold the published hardest arguments and the hardest a random search
@@ -243,37 +332,25 @@ holds the slow ones to `2^-238` in identities over exact arguments:
 `exp a exp b = exp(a + b)`, `(1 + expm1 a)(1 + expm1 b) = 1 + expm1(a + b)`,
 `log a + log b = log(a b)` in the three bases, `log1p a + log1p b = log1p(a + b + a b)`,
 and the exact logarithms of the powers of 2 and 10. It requires near-midpoint
-arguments to take the slow path. `check-planted` shows it failing on planted
-defects in each path.
+arguments to take the slow path. For `pow` it also holds `y log x` to half its own
+bound; compares the slow path with exact integer powers and in
+`x^a x^b = x^(a + b)` and `m^(2y) = (m^2)^y`; requires `gmath_cr_pow_exact` to find
+every exact case built from `s`, `N`, `q` and a power of two, and to refuse those
+of 55 bits and more; and, over arguments that are exact cases or next to one,
+checks each claim in independent integer arithmetic (`R^64 = x^(64 y)`) and
+requires each value not claimed to be further than `2^-238` from every number of
+54 bits. `check-planted` shows the tests failing on planted defects in each path
+and in each arm of the classification.
 
-## pow, and the kernel it shares
+## The exponential kernel of exp2, exp2f and expf
 
 Written from published algorithms and the oracle's results only (Tang, 1989
 and 1990; Muller, Elementary Functions, chapters 4 to 7); no library's source
-was read. `src/elementary/explog.c`, with the tables and polynomials generated
-by `tools/oracle/fit_explog.py` (`explog_tables.h`). `gmath_pow` is not yet
-correctly rounded.
-
-**The exponential kernel** (pow, `expf`, `exp2`). `x = n ln2/128 + r`,
+was read. `src/elementary/explog.c`, with the tables and the polynomial generated
+by `tools/oracle/fit_explog.py` (`explog_tables.h`). `x = n ln2/128 + r`,
 `|r| <= ln2/256`, `exp x = 2^(n div 128) 2^((n mod 128)/128) exp r`, with a
 degree 3 polynomial fitted to `2^-65` for `exp r - 1 - r`. The scale `2^k` is a
-bit pattern; above 708 or below -708 it is applied in two steps (a result in
-the subnormal range is rounded twice, within 0.75 ulp). The logarithm rows are
-those described for `log` above.
-
-**pow.** `exp(y log x)` with the logarithm as a double-double (`log_dd`:
-the same rows, `z^2` as the exact sum of two products, a cubic term in double
-accurate to `2^-69.5` of `z`, and the `zl (1 - zh)` of the reduced argument's low part; relative error `2^-67`), the product `y log x` as a
-double-double (Dekker's product, the halves cut by masking), and `exp_core` taking
-`n` from `wh + wl` and `r` from both parts. The error of the logarithm is multiplied
-by `|y log x| <= 746`, so the worst results (`x` near 1, `y` huge, a result near
-the overflow) are within about 0.51 ulp (measured); an exactly representable result is exact.
-The special values follow C99 F.9.4.4, in the order the standard states them, and
-are all in the corpus (the specials crossed with the specials) and in
-`test_elementary.cpp` row by row. A finite negative `x` uses `|x|` and the parity
-of `y`, from the bits of `y` (`integer_class`), so `y` up to and past `2^53` is
-right. A `y` of `2^64` or more is decided by the sign of `log x` alone, which
-avoids the overflow of the product.
+bit pattern. The float logarithms use the logarithm rows described for `log` above.
 
 ## atan2
 
@@ -2275,11 +2352,18 @@ absolute figures move with the clock. `gmath` over libm (the story 4 specificati
 
 | function | common ranges | worst-case range |
 |---|---|---|
-| `exp` | 0.6 to 0.85 | 0.95 (subnormal results, both pay the microcode assist) |
-| `log` | 1.05 to 1.2 | 0.98 (subnormal argument) |
-| `pow` | 1.4 (typical), 1.4 (integer exponents), 1.3 (x near 1) | 0.8 (results near overflow and underflow) |
 | `atan2` | 0.4 to 0.5 | 1.3 (subnormal arguments) |
 | `hypot` | 1.0 (similar magnitude), 1.05 | 1.2 (legs of independent size: the early exit is taken by chance); story 4 measured 1.15, 1.4 and 1.7 before `hypot` took the correctly rounded `gmath_sqrt` |
+
+The correctly rounded `exp`, `log` and `pow` cost more. The same program with 100
+repeats, on the same processor but with GCC 14.2 and the host's glibc, on a machine
+that was not idle, two runs:
+
+| function | common ranges | worst-case range |
+|---|---|---|
+| `exp` | 1.6 to 3.1 (7.3 to 8.7 ns against 2.5 to 4.9) | 1.15 (subnormal results) |
+| `log` | 3.1 to 3.5 (10 ns against 3) | 0.5 (subnormal argument) |
+| `pow` | 2.4 to 3.4 (27 to 31 ns against 9 to 11) | 1.6 (results near overflow and underflow) |
 
 And the exact functions of story 4a (ns per call including about 1.5 ns of loop and call
 overhead, best of seven runs of 100 repeats, one core pinned; `gmath` over libm; libm through a

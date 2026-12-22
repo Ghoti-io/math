@@ -24,6 +24,7 @@ PLANTS = [
     ('subnormal-integer-exponent', 'return gmath_double(1ull << (unsigned)(k + 1074));', 'return gmath_double(2ull << (unsigned)(k + 1074));'),
     ('residual-conversion-sign', 'double r = d * GMATH_LN2_HI + d * GMATH_LN2_LO;', 'double r = -d * GMATH_LN2_HI + d * GMATH_LN2_LO;'),
     ('table-index', 'double y = exp_reconstruct(r, j);\n  uint64_t yb', 'double y = exp_reconstruct(r, 0);\n  uint64_t yb'),
+    ('table-low-part', 'return th + (tl + th * p);', 'return th + (0.0 * tl + th * p);'),
     ('normal-packed-exponent', 'return gmath_double(yb + ((uint64_t)(int64_t)k << 52));', 'return gmath_double(yb + ((uint64_t)(int64_t)(k - 1) << 52));'),
     ('subnormal-scale', 'uint64_t scaled_bits = yb + ((uint64_t)(int64_t)(k + 1000) << 52);', 'uint64_t scaled_bits = yb + ((uint64_t)(int64_t)(k + 999) << 52);'),
     ('noninteger-underflow-flag', '  (void)gmath_underflow(0);\n  return result;\n}', '  (void)0;\n  return result;\n}'),

@@ -392,16 +392,29 @@ GMATH_API float gmath_log2f(float x);
 /**
  * @brief @p x raised to the power @p y.
  *
- * Within 1 ulp of the true value whenever the result is finite or rounds to
- * zero or infinity: measured at most 0.51 ulp, 0.75 for a result in the
- * subnormal range.  A result that is exactly representable (an integer power
- * of two, `3^5`) is returned exactly.  The special cases are C99 Annex F.9.4.4,
+ * Correctly rounded: the double nearest to the true value, ties to even,
+ * subnormal results included.  Round to nearest is assumed, as for the other
+ * elementary kernels.  Exact results and ties are recognized by integer
+ * arithmetic; an exact result may still raise inexact, but an exact subnormal
+ * one does not raise underflow.
+ *
+ * That the internal precision (2^-238 relative) decides every other pair of
+ * arguments is not proven: no exhaustive search covers a function of two
+ * arguments.  The result of an undecided pair would be within 0.5 + 2^-184 ulp.
+ * See "correctly rounded" in documentation/design.md, which also estimates the
+ * chance that such a pair exists.
+ *
+ * The special cases are C99 Annex F.9.4.4 (IEEE 754),
  * including `pow(x, +-0) == 1` and `pow(1, y) == 1` for every @p x and @p y,
  * NaNs among them; `pow(-1, +-inf) == 1`; a finite negative @p x with a finite
  * non-integer @p y is invalid and gives the NaN described at ::gmath_sin;
  * `pow(+-0, y)` is `+-inf` (divide-by-zero) for a negative @p y and `+-0` for a
  * positive one, signed when @p y is an odd integer.  Overflow and underflow
  * raise the exceptions IEEE 754 names.
+ *
+ * ECMA-262 defines its `**` and `Math.pow` differently in two places: for it
+ * `pow(1, NaN)` and `pow(+-1, +-inf)` are NaN.  A caller that needs those
+ * results must answer these arguments before it calls.
  *
  * @param x The base.
  * @param y The exponent.

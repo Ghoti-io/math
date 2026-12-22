@@ -184,9 +184,6 @@ GMATH_ALIGN16 static const double gmath_exp_tab[2 * (1 << GMATH_EXP_TABLE_BITS)]
 /* The two rows that contain 1.0, with c = 1 and t = 0. */
 #define GMATH_LOG_ONE_ROW_LO 74
 #define GMATH_LOG_ONE_ROW_HI 75
-/* log1p z = z - z^2/2 + z^3 (R0 + R1 z + ... + R6 z^6), -2^-8 <= z <= 2^-7, for pow. */
-#define GMATH_LOG_DD_DEGREE 6
-static const double gmath_log_dd_poly[GMATH_LOG_DD_DEGREE + 1] = {0x1.5555555555555p-2, -0x1.fffffffffffd4p-3, 0x1.99999999979aep-3, -0x1.5555555b9dc8cp-3, 0x1.24924e4057e33p-3, -0x1.fffa7dca110c7p-4, 0x1.c0445b9f8683fp-4};
 
 /* c, t_hi, t_lo, 0: row j covers the m whose offset bits have top seven bits j; z = m c - 1, log m = t + log1p z. */
 GMATH_ALIGN16 static const double gmath_log_rows[1 << GMATH_LOG_ROW_BITS][4] = {

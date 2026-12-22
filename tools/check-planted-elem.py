@@ -10,7 +10,10 @@
 # published by the Free Software Foundation.
 """Show that the atan2/exp/log/pow/hypot checks fail on planted defects (CAP-1).
 
-exp stands for exp and expm1, log for log, log1p, log2 and log10.
+exp stands for exp and expm1, log for log, log1p, log2 and log10.  explog.c, which
+holds gmath_exp2 and the float functions, has checks of its own
+(check-planted-exp2, -expf, -logf and others); here its tables and its polynomial
+are planted.
 
 The companion of check-planted.py for src/elementary/exp_log.c, explog.c,
 atan2.c and hypot.c.  A test that has never been seen to fail may measure nothing.  For
@@ -48,23 +51,25 @@ less than a rounding for all but a vanishing share of inputs is invisible to any
 test that runs the function, however many inputs it has, and is accepted:
 
   - the high-order polynomial coefficients: the exp kernel's c1 .. c3 (weights
-    r^3 .. r^5, r <= 2.7e-3), pow's R1 up, R2 down and R3 .. R6, the arctangent's direct
-    P3 .. P6 and the Taylor coefficients G3 .. G8 of the rows.  One unit in the last
-    place of such a coefficient moves a result by 2^-80 of itself or less, and
-    changes a correctly rounded result for about one argument in 2^27 or fewer.
+    r^3 .. r^5, r <= 2.7e-3), the arctangent's direct P3 .. P6 and the Taylor
+    coefficients G3 .. G8 of the rows.  One unit in the last place of such a
+    coefficient moves a result by 2^-80 of itself or less, and changes a
+    correctly rounded result for about one argument in 2^27 or fewer.
     Measured for each of these but G7 and G8: searching 4e7 random arguments per
     direction, drawn where the coefficient has most weight, found no witness
-    (G3 to G6 only for row 40; pow's R1 up and R2 down: none in 2e8, R1 down: one
-    in 1e8; R1 and R2 enter through a sum that rounds at 2^-54 while a unit in
-    their last place is 2^-62 or less, so they change a result in about one input
-    in 2^27).  G7 and G8 have weights 2^-49 and 2^-56 before their coefficients
-    and are as invisible as G6.  A coefficient that is wrong by
+    (G3 to G6 only for row 40).  G7 and G8 have weights 2^-49 and 2^-56 before
+    their coefficients and are as invisible as G6.  A coefficient that is wrong by
     more than that is planted, with the size at which the accuracy check sees
     it (a few times 2^-57 of the result)
-  - one unit in the last place of the exp kernel's c0: the kernel serves pow,
-    exp2 and expf, where such a change moves a result by at most 2^-71 of itself
-    before rounding, and no argument of theirs in the corpus shows it.  A c0
-    wrong by 2^-36 is planted
+  - one unit in the last place of the exp kernel's c0: the kernel serves exp2 and
+    expf, where such a change moves a result by at most 2^-71 of itself before
+    rounding, and no argument of theirs in the corpus shows it.  A c0 wrong by
+    2^-36 is planted
+  - in the correctly rounded functions, a defect that leaves a fast path within
+    its bound: the result is the same by construction.  Such are the last factor
+    of zl/(1 + zh) in gmath_cr_log_pair and the last bits of its coefficients.
+    So is pow's bound without its term in |y log x|: that term is at most 2^-68.5,
+    and what is proven, 2^-67 + 2^-69.6, is below the constant 2^-66 alone
   - the "lo" columns of the tables (exp's 2^(j/128) low parts, log's t_lo, the
     arctangent's atan F lo) by one unit in the last place: each is a rounding
     correction of about 2^-54 of the value, so one ulp of it is 2^-107.  A
@@ -220,11 +225,9 @@ def rel(bits):
 
 # The coefficients of each polynomial and the size of the change at which the
 # accuracy check sees it: a change of delta in coefficient k moves a result by
-# about delta times the weight of the term (r^(k+2) for exp, z^(k+2)/z for log,
-# ...), and the accuracy bound is 2^-57 or so of the result above the measured
+# about delta times the weight of the term (r^(k+2) for exp, ...), and the accuracy bound is 2^-57 or so of the result above the measured
 # worst, so each delta below is several times that.
 EXP_C = [("c0", 0, rel(36)), ("c1", 1, rel(26)), ("c2", 2, rel(18)), ("c3", 3, rel(10))]
-LOG_R = [("R0", 0, rel(40)), ("R1", 1, rel(33)), ("R2", 2, rel(26)), ("R3", 3, rel(19)), ("R4", 4, rel(12)), ("R5", 5, rel(6)), ("R6", 6, rel(2))]
 ATAN_P = [("P0", 0, rel(45)), ("P1", 1, rel(39)), ("P2", 2, rel(33)), ("P3", 3, rel(27)), ("P4", 4, rel(21)), ("P5", 5, rel(15)), ("P6", 6, rel(9))]
 ATAN_G = [("G1", 2, rel(44)), ("G2", 3, rel(37)), ("G3", 4, rel(30)), ("G4", 5, rel(23)), ("G5", 6, rel(16)), ("G6", 7, rel(9)), ("G7", 8, rel(2))]
 
@@ -234,10 +237,6 @@ ATAN_G = [("G1", 2, rel(44)), ("G2", 3, rel(37)), ("G3", 4, rel(30)), ("G4", 5, 
 # gen_corpus_elem.py, WITNESSES).  Built lazily: it reads the generated headers.
 def hash_plants():
     out = []
-    for how in ("up", "down"):
-        out.append(("pow R0 %s one ulp" % how, [coef_patch(ET, "gmath_log_dd_poly", 0, how)], "pow", 0))
-    out.append(("pow R1 down one ulp", [coef_patch(ET, "gmath_log_dd_poly", 1, "down")], "pow", 0))
-    out.append(("pow R2 up one ulp", [coef_patch(ET, "gmath_log_dd_poly", 2, "up")], "pow", 2))
     for label, k in (("P0", 0), ("P1", 1), ("P2", 2)):
         for how in ("up", "down"):
             out.append(("atan2 %s %s one ulp" % (label, how), [coef_patch(AT, "gmath_atan2_poly", k, how)], "atan2", 0))
@@ -466,50 +465,22 @@ def main():
                 print("  ok   control: the unplanted copy has the committed hash")
 
     # ----- oracle: exp -----
-    for label, k, delta in EXP_C:
-        expect_test_fails("kernel exp/poly %s off by %g" % (label, delta), [coef_patch(ET, "gmath_exp_poly", k, "rel", delta)])
-    expect_test_fails("kernel exp/L1 wrong in its last bit", [define_patch(ET, "GMATH_EXP_L1", "0x1.62e42fe800001p-8")])
-    expect_test_fails("kernel exp/L2 off by 2^-30", [coef_define(ET, "GMATH_EXP_L2", rel(30))])
-    expect_test_fails("kernel exp/magic number 2^52 not 1.5 * 2^52", [define_patch(E, "GMATH_EXP_MAGIC", "0x1.0p52")])
-    expect_test_fails("kernel exp/1 + x taken up to 2^-20", [define_patch(E, "GMATH_EXP_TINY", "0x1p-20")])
-    expect_test_fails("kernel exp/fast path taken up to 730", [define_patch(E, "GMATH_EXP_FAST_LIMIT", "730.0")])
-    expect_test_fails("kernel exp/subnormal scale 2^(k + 999)", [(E, "double s = gmath_double((uint64_t)(k + 1000 + 1023) << 52);", "double s = gmath_double((uint64_t)(k + 999 + 1023) << 52);")])
-    expect_test_fails("kernel exp/overflow scale not in two steps", [(E, "return (y * gmath_double((uint64_t)(k - 1 + 1023) << 52)) * 2.0;", "return y * gmath_double((uint64_t)((k > 1023 ? 1023 : k) + 1023) << 52);")])
-    expect_test_fails("kernel exp/certain-overflow 710 not 1000", [define_patch(E, "GMATH_EXP_CERTAIN_OVER", "1000.0")])
-    expect_test_fails("kernel exp/low part of the table dropped", [(E, "return th + (tl + th * p);", "return th + (0.0 * tl + th * p);")])
-    expect_test_fails("exp/pow's xl dropped", [(E, "double r = (a - nd * GMATH_EXP_L2) + xl;", "double r = (a - nd * GMATH_EXP_L2);")])
-    expect_test_fails("exp/n from xh alone for pow", [(E, "double t = (has_lo ? xh + xl : xh) * GMATH_EXP_INV_LN2_N;", "double t = (has_lo ? xh : xh + 0.0 * xl) * GMATH_EXP_INV_LN2_N;")])
+    expect_test_fails("exp/L1 wrong in its last bit", [define_patch(ET, "GMATH_EXP_L1", "0x1.62e42fe800001p-8")])
+    expect_test_fails("exp/L2 off by 2^-30", [coef_define(ET, "GMATH_EXP_L2", rel(30))])
     for j in (0, 1, 37, 64, 100, 127):
-        expect_test_fails("kernel exp/table row %d hi up one ulp" % j, [row_patch(ET, EXPTAB, j, 0, "up")])
+        expect_test_fails("exp/table row %d hi up one ulp" % j, [row_patch(ET, EXPTAB, j, 0, "up")])
     for j in (5, 100):
-        expect_test_fails("kernel exp/table row %d lo zeroed" % j, [row_patch(ET, EXPTAB, j, 1, "zero")])
+        expect_test_fails("exp/table row %d lo zeroed" % j, [row_patch(ET, EXPTAB, j, 1, "zero")])
 
     # ----- oracle: log -----
     expect_test_fails("log/LN2_HI wrong in its last bit", [coef_define(ET, "GMATH_LN2_HI", rel(35))])
     expect_test_fails("log/LN2_LO off by 2^-8", [coef_define(ET, "GMATH_LN2_LO", rel(8))])
-    expect_test_fails("log/offset pattern shifted", [define_patch(ET, "GMATH_LOG_OFF", "0x3FE6B00000000000ULL")])
-    expect_test_fails("log/low half of m dropped from z", [(E, "double ml = m - mh;", "double ml = m - m;")])
-    expect_test_fails("log/split mask one bit short", [define_patch(E, "GMATH_LOG_LOW_MASK", "0x1ffffffull")])
-    expect_test_fails("log/subnormal scale 2^51", [(E, "xb = gmath_bits(gmath_double(xb) * 0x1p52);", "xb = gmath_bits(gmath_double(xb) * 0x1p51);")])
     for j in (0, 33, 74, 75, 127):
         expect_test_fails("log/row %d c up one ulp" % j, [row_patch(ET, LOGROWS, j, 0, "up")])
     for j in (3, 74, 100):
         expect_test_fails("log/row %d t_hi off by 2^-41" % j, [row_patch(ET, LOGROWS, j, 1, "abs", 2.0 ** -41)])
     for j in (20, 110):
         expect_test_fails("log/row %d t_lo zeroed" % j, [row_patch(ET, LOGROWS, j, 2, "zero")])
-
-    # ----- oracle: pow -----
-    for label, k, delta in LOG_R:
-        expect_test_fails("pow/poly %s off by %g" % (label, delta), [coef_patch(ET, "gmath_log_dd_poly", k, "rel", delta)])
-    expect_test_fails("pow/z^2 dropped from the logarithm", [(E, "gmath_pair s2 = gmath_fast_two_sum(s1.hi, -0.5 * p1);", "gmath_pair s2 = gmath_fast_two_sum(s1.hi, 0.0 * p1);")])
-    expect_test_fails("pow/z^2 low part dropped", [(E, "(((t - 0.5 * p2) + (zl - zh * zl))", "(((t - 0.0 * p2) + (zl - zh * zl))")])
-    expect_test_fails("pow/cubic term dropped", [(E, "(((t - 0.5 * p2) + (zl - zh * zl))", "(((0.0 * t - 0.5 * p2) + (zl - zh * zl))")])
-    expect_test_fails("pow/zl dropped", [(E, "(((t - 0.5 * p2) + (zl - zh * zl))", "(((t - 0.5 * p2) + 0.0 * (zl - zh * zl))")])
-    expect_hash_fails("pow/zh zl cross term dropped (1 - zh)", [(E, "(((t - 0.5 * p2) + (zl - zh * zl))", "(((t - 0.5 * p2) + (zl - 0.0 * zh * zl))")])
-    expect_test_fails("pow/y times the low part of the logarithm dropped", [(E, "double wl = w.lo + y * lg.lo;", "double wl = w.lo;")])
-    expect_test_fails("pow/low part of the product dropped", [(E, "double wl = w.lo + y * lg.lo;", "double wl = y * lg.lo;")])
-    expect_test_fails("pow/product halves cut at one bit more", [(E, "double yl = y - yh;", "double yl = 0.0 * (y - yh);")])
-    expect_test_fails("pow/squared split mask short", [(E, "double zhh = gmath_double(gmath_bits(zh) & ~GMATH_LOG_SPLIT_MASK);", "double zhh = zh;")])
 
     # ----- oracle: atan2 -----
     for label, k, delta in ATAN_P:
@@ -572,20 +543,26 @@ def main():
     sp("special/log(0) is invalid, not divide-by-zero", [(X, "  if ((xb & GMATH_ABS_MASK) == 0) {\n    return gmath_div_by_zero(GMATH_SIGN_BIT);", "  if ((xb & GMATH_ABS_MASK) == 0) {\n    return gmath_invalid();")], "Elementary.LogSpecialValuesAndExceptions")
     sp("special/log(-1) is -inf", [(X, "    return gmath_invalid();" + log_end, "    return gmath_div_by_zero(GMATH_SIGN_BIT);" + log_end)], "Elementary.LogSpecialValuesAndExceptions")
     sp("special/log(+inf) is NaN", [(X, log_end, log_end.replace("return x;", "return gmath_invalid();"))], "Elementary.LogSpecialValuesAndExceptions")
-    sp("special/pow(x, 0) is NaN for NaN", [(E, "  if (ay == 0 || xb == one) {\n    return 1.0;\n  }", "  if (ay == 0 && ax == GMATH_INF_BITS) {\n    return 1.0;\n  }\n  if (xb == one) {\n    return 1.0;\n  }")], "Elementary.PowSpecialValues")
-    sp("special/pow(1, NaN) is NaN", [(E, "  if (ay == 0 || xb == one) {\n    return 1.0;\n  }", "  if (ay == 0) {\n    return 1.0;\n  }")], "Elementary.PowSpecialValues", ORACLE_TEST)
-    sp("special/pow(-1, inf) is NaN", [(E, "    if (ax == one) {\n      return 1.0; /* pow(-1, +-inf) */\n    }", "    if (ax == one) {\n      return gmath_invalid();\n    }")], "Elementary.PowSpecialValues")
-    sp("special/pow(0.5, inf) is inf", [(E, "    int below = ax < one;", "    int below = ax > one;")], "Elementary.PowSpecialValues")
-    sp("special/pow(0, -inf) raises nothing", [(E, "      return ax == 0 ? gmath_div_by_zero(0) : gmath_double(GMATH_INF_BITS);", "      return gmath_double(GMATH_INF_BITS);")], "Elementary.PowSpecialValues", "Elementary.PowExceptions", ORACLE_TEST)
-    sp("special/pow odd integer taken for even", [(E, "  return ((m >> sh) & 1) ? 1 : 2;", "  return ((m >> sh) & 1) ? 2 : 1;")], "Elementary.PowSpecialValues", ORACLE_TEST)
-    sp("special/pow integer test misses 2^53 and up", [(E, "  if (e >= 1023 + 53) {\n    return 2;\n  }", "  if (e >= 1023 + 53) {\n    return 0;\n  }")], "Elementary.PowSpecialValues", ORACLE_TEST)
-    sp("special/pow negative base, non-integer exponent, not NaN", [(E, "  if (xsign && yc == 0) {\n    return gmath_invalid();\n  }", "  if (xsign && yc == 0) {\n    return gmath_div_by_zero(0);\n  }")], "Elementary.PowSpecialValues", "Elementary.PowExceptions", ORACLE_TEST)
-    sp("special/pow(-0, odd) loses the sign", [(E, "  uint64_t rsign = xsign & (0 - (uint64_t)(yc == 1));", "  uint64_t rsign = 0;")], "Elementary.PowSpecialValues", ORACLE_TEST)
-    sp("special/pow(-inf, y) ignores y's sign", [(E, "    if (!ysign) {\n      return gmath_double(GMATH_INF_BITS | rsign);\n    }\n    return gmath_double(rsign);\n  }\n  if (ax == 0) {", "    if (ysign) {\n      return gmath_double(GMATH_INF_BITS | rsign);\n    }\n    return gmath_double(rsign);\n  }\n  if (ax == 0) {")], "Elementary.PowSpecialValues")
-    sp("special/pow(+-0, y < 0) is not infinite", [(E, "    if (ysign) {\n      return gmath_div_by_zero(rsign);\n    }\n    return gmath_double(rsign);", "    if (ysign) {\n      return gmath_double(rsign);\n    }\n    return gmath_div_by_zero(rsign);")], "Elementary.PowSpecialValues", "Elementary.PowExceptions")
-    sp("special/pow(-1, finite) is +1", [(E, "    return gmath_double(one | rsign); /* pow(-1, finite y) */", "    return gmath_double(one); /* pow(-1, finite y) */")], "Elementary.PowSpecialValues", ORACLE_TEST)
-    sp("special/pow huge y raises a spurious exception", [(E, "  if (ay >= gmath_bits(0x1p64)) {", "  if (0) {")], "Elementary.PowExceptions")
-    sp("special/pow overflow with the wrong sign for x > 1", [(E, "    return ((ax > one) == (ysign == 0)) ? gmath_overflow(rsign) : gmath_underflow(rsign);", "    return ((ax > one) != (ysign == 0)) ? gmath_overflow(rsign) : gmath_underflow(rsign);")], "Elementary.PowSpecialValues", ORACLE_TEST)
+    sp("special/pow(x, 0) is NaN for NaN", [(X, "  if (ay == 0 || xb == one) {\n    return 1.0;\n  }", "  if (ay == 0 && ax == GMATH_INF_BITS) {\n    return 1.0;\n  }\n  if (xb == one) {\n    return 1.0;\n  }")], "Elementary.PowSpecialValues")
+    sp("special/pow(1, NaN) is NaN", [(X, "  if (ay == 0 || xb == one) {\n    return 1.0;\n  }", "  if (ay == 0) {\n    return 1.0;\n  }")], "Elementary.PowSpecialValues", ORACLE_TEST)
+    sp("special/pow(-1, inf) is NaN", [(X, "    if (ax == one) {\n      return 1.0; /* pow(-1, +-inf) */\n    }", "    if (ax == one) {\n      return gmath_invalid();\n    }")], "Elementary.PowSpecialValues")
+    sp("special/pow(0.5, inf) is inf", [(X, "    int below = ax < one;", "    int below = ax > one;")], "Elementary.PowSpecialValues")
+    sp("special/pow(0, -inf) raises nothing", [(X, "      return ax == 0 ? gmath_div_by_zero(0) : gmath_double(GMATH_INF_BITS);", "      return gmath_double(GMATH_INF_BITS);")], "Elementary.PowSpecialValues", "Elementary.PowExceptions", ORACLE_TEST)
+    sp("special/pow odd integer taken for even", [(X, "  return ((m >> sh) & 1) ? 1 : 2;", "  return ((m >> sh) & 1) ? 2 : 1;")], "Elementary.PowSpecialValues", ORACLE_TEST)
+    sp("special/pow integer test misses 2^53 and up", [(X, "  if (e >= 1023 + 53) {\n    return 2;\n  }", "  if (e >= 1023 + 53) {\n    return 0;\n  }")], "Elementary.PowSpecialValues", ORACLE_TEST)
+    sp("special/pow negative base, non-integer exponent, not NaN", [(X, "  if (xsign && yc == 0) {\n    return gmath_invalid();\n  }", "  if (xsign && yc == 0) {\n    return gmath_div_by_zero(0);\n  }")], "Elementary.PowSpecialValues", "Elementary.PowExceptions", ORACLE_TEST)
+    sp("special/pow(-0, odd) loses the sign", [(X, "  uint64_t rsign = xsign & (0 - (uint64_t)(yc == 1));", "  uint64_t rsign = 0;")], "Elementary.PowSpecialValues", ORACLE_TEST)
+    sp("special/pow(-inf, y) ignores y's sign", [(X, "    if (!ysign) {\n      return gmath_double(GMATH_INF_BITS | rsign);\n    }\n    return gmath_double(rsign);\n  }\n  if (ax == 0) {", "    if (ysign) {\n      return gmath_double(GMATH_INF_BITS | rsign);\n    }\n    return gmath_double(rsign);\n  }\n  if (ax == 0) {")], "Elementary.PowSpecialValues")
+    sp("special/pow(+-0, y < 0) is not infinite", [(X, "    if (ysign) {\n      return gmath_div_by_zero(rsign);\n    }\n    return gmath_double(rsign);", "    if (ysign) {\n      return gmath_double(rsign);\n    }\n    return gmath_div_by_zero(rsign);")], "Elementary.PowSpecialValues", "Elementary.PowExceptions")
+    sp("special/pow(-1, finite) is +1", [(X, "    return gmath_double(one | rsign); /* pow(-1, finite y) */", "    return gmath_double(one); /* pow(-1, finite y) */")], "Elementary.PowSpecialValues", ORACLE_TEST)
+    sp("special/pow huge y raises a spurious exception", [(X, "  if (ay >= gmath_bits(GMATH_CR_POW_Y_LARGE)) {", "  if (0) {")], "Elementary.PowExceptions")
+    sp("special/pow overflow with the wrong sign for x > 1", [(X, "    return ((ax > one) == (ysign == 0)) ? gmath_overflow(rsign) : gmath_underflow(rsign);", "    return ((ax > one) != (ysign == 0)) ? gmath_overflow(rsign) : gmath_underflow(rsign);")], "Elementary.PowSpecialValues", ORACLE_TEST)
+    sp("special/pow tiny y raises underflow", [(X, "  if (ay < gmath_bits(GMATH_CR_POW_Y_SMALL)) {", "  if (0) {")], "Elementary.PowExceptions")
+    sp("special/pow rounds to 1 exactly for a tiny y", [(X, "    (void)gmath_cr_tiny(1.0); /* inexact */\n    return 1.0;", "    return 1.0;")], "Elementary.PowExceptions")
+    sp("special/pow exact subnormal not looked for", [(X, "if (w.hi < 0 && gmath_cr_pow_exact(x, y, &value)) {", "if (w.hi > 0 && gmath_cr_pow_exact(x, y, &value)) {")], "Elementary.PowExceptions")
+    sp("special/pow exact subnormal underflows", [(X, "&& rm_cmp(rm_raw(bits, 52, 1023), value) != 0) {", "&& rm_nonzero(value)) {")], "Elementary.PowExceptions")
+    sp("special/pow midpoint of two subnormals raises nothing", [(X, "&& rm_cmp(rm_raw(bits, 52, 1023), value) != 0) {", "&& !rm_nonzero(value)) {")], "Elementary.PowExceptions")
+    sp("special/pow negative base loses the sign", [(X, "gmath_cr_pow_positive(gmath_double(ax), y)) | rsign);", "gmath_cr_pow_positive(gmath_double(ax), y)));")], "Elementary.PowSpecialValues", ORACLE_TEST)
     sp("special/atan2(+-0, -0) is +-0", [(A, "    return gmath_double(xneg ? (gmath_bits(GMATH_PI_HI) | ys) : ys);\n  }\n  if (ax == 0) {", "    return gmath_double(ys);\n  }\n  if (ax == 0) {")], "Elementary.Atan2QuadrantsAndSignedZeros", ORACLE_TEST)
     sp("special/atan2(inf, -inf) is pi/4", [(A, "gmath_bits(xneg ? GMATH_3PIO4 : GMATH_PIO4)", "gmath_bits(GMATH_PIO4)")], "Elementary.Atan2QuadrantsAndSignedZeros", ORACLE_TEST)
     sp("special/atan2(y, +-0) is not +-pi/2", [(A, "    return gmath_double(gmath_bits(GMATH_PIO2_HI) | ys);\n  }\n  if (ay == GMATH_INF_BITS) {", "    return gmath_double(gmath_bits(GMATH_PIO4) | ys);\n  }\n  if (ay == GMATH_INF_BITS) {")], "Elementary.Atan2QuadrantsAndSignedZeros", ORACLE_TEST)
@@ -610,6 +587,7 @@ def main():
     R("exp reduced argument's low part dropped", "double rl = red.lo;", "double rl = 0.0 * red.lo;", exp_bound)
     R("exp table's low part dropped", "double tl = gmath_exp_tab[2 * j + 1];", "double tl = 0.0 * gmath_exp_tab[2 * j + 1];", exp_bound)
     R("exp subnormal result rounded twice", "if (k <= -1022 && (k < -1022", "if (k <= -1080 && (k < -1022", "ExpCorpusBitForBit")
+    R("exp magic number 2^52 not 1.5 * 2^52", "#define GMATH_CR_MAGIC 0x1.8p52", "#define GMATH_CR_MAGIC 0x1.0p52", "ExpCorpusBitForBit")
     R("exp overflow scale in one step", "  if (k >= 1023) {", "  if (k >= 4000) {", "ExpCorpusBitForBit")
     R("exp certain overflow at 709", "#define GMATH_CR_EXP_OVER 710.0", "#define GMATH_CR_EXP_OVER 709.0", "ExpCorpusBitForBit")
     R("exp slow series too short", "for (unsigned i = 32; i > 0; --i) {", "for (unsigned i = 24; i > 0; --i) {", "ExpSlowPathMeetsItsBound")
@@ -639,6 +617,8 @@ def main():
     R("log slow series too short", "for (int i = 49; i >= 0; --i) {", "for (int i = 8; i >= 0; --i) {", "LogCorpusBitForBit")
     R("log slow series short of its bound", "for (int i = 49; i >= 0; --i) {", "for (int i = 40; i >= 0; --i) {", "LogSlowPathsMeetTheirBound", "Log1pSlowPathMeetsItsBound")
     R("log slow m not centered on 1", "y.e + (y.w[7] > 0xb504f333u)", "y.e", "LogSlowPathsMeetTheirBound")
+    R("log split mask one bit short", "#define GMATH_CR_LOG_LOW_MASK 0x3ffffffull", "#define GMATH_CR_LOG_LOW_MASK 0x1ffffffull", log_bound)
+    R("log index not masked to the table", "& ((1u << GMATH_LOG_ROW_BITS) - 1u)];", "& ((1u << (GMATH_LOG_ROW_BITS + 1)) - 1u)];", "LogRowsAreInRangeForEveryArgument")
     R("log subnormal exponent off by one", "adj = -52;", "adj = -53;", "LogCorpusBitForBit")
 
     R("log1p fast path trusted for every argument", *trusted("gmath_cr_log1p_mp"), "Log1pCorpusBitForBit")
@@ -647,6 +627,43 @@ def main():
     R("log1p z = x never taken", "gmath_bits(0x1p-7)", "gmath_bits(0x1p-50)", log1p_bound)
     R("log1p without the 1 from 2^40 on", "if (x < 0x1p100) {", "if (x < 0x1p40) {", log1p_bound, "Log1pCorpusBitForBit")
     R("log1p slow from a rounded 1 + x", "rm_add(rm_uint(1), rm_raw(gmath_bits(x), 52, 1023))", "rm_raw(gmath_bits(1.0 + x), 52, 1023)", "Log1pCorpusBitForBit")
+
+    pow_corpus, pow_bound, pow_near = "PowCorpusBitForBit", "PowFastPathStaysWithinItsBound", "PowNearMidpointsTakeTheSlowPath"
+    pow_found, pow_claims = "PowExactCasesAreFound", "PowExactClassifierNeitherMissesNorInvents"
+    R("pow fast path trusted for every argument", "return v.hi * (GMATH_CR_EXP_ERROR", "return 0.0 * v.hi * (GMATH_CR_EXP_ERROR", pow_corpus)
+    R("pow bound of y log x far too small", "#define GMATH_CR_POW_LOG_ERROR 0x1p-78", "#define GMATH_CR_POW_LOG_ERROR 0x1p-90", pow_bound)
+    R("pow fast logarithm for log's own bound", "gmath_pair v = gmath_cr_log_pair(e, m, row);", "double unused;\n  gmath_pair v = gmath_cr_log_fast(e, m, row, &unused);", pow_bound)
+    R("pow log term zh^8/8 wrong", "double p = 1.0 / 8.0", "double p = 1.0 / 7.5", pow_bound)
+    R("pow log term zh^11/11 subtracted", "zh * (-1.0 / 11.0)", "zh * (1.0 / 11.0)", pow_bound)
+    R("pow log 1/3 rounded", "zh * GMATH_CR_THIRD_LO - 0.25", "0.0 * zh - 0.25", pow_bound)
+    R("pow log zh^4/4 rounded", "- 0.25 * sq.lo);", "- 0.0 * sq.lo);", pow_bound)
+    R("pow log low part of zh/3 - zh^2/4 dropped", "sq.hi * g.lo + sq.lo * g.hi;", "sq.lo * g.hi;", pow_bound)
+    R("pow log low part of zh^2 dropped from the cube", "sq.hi * g.lo + sq.lo * g.hi;", "sq.hi * g.lo;", pow_bound)
+    R("pow log low part of the cube dropped", "(s3.lo + (c3.lo - 0.5 * sq.lo))", "(s3.lo + (0.0 * c3.lo - 0.5 * sq.lo))", pow_bound)
+    R("pow log low part of zh^2/2 dropped", "(s3.lo + (c3.lo - 0.5 * sq.lo))", "(s3.lo + (c3.lo - 0.0 * sq.lo))", pow_bound)
+    R("pow log rounding of A + zh dropped", "((s1.lo + s2.lo) + (s3.lo +", "((0.0 * s1.lo + s2.lo) + (s3.lo +", pow_bound)
+    R("pow log rounding of the third sum dropped", "((s1.lo + s2.lo) + (s3.lo +", "((s1.lo + s2.lo) + (0.0 * s3.lo +", pow_bound)
+    R("pow log zl dropped", "z.lo * (1.0 - zh", "0.0 * z.lo * (1.0 - zh", pow_bound)
+    R("pow log zl not divided by 1 + zh", "z.lo * (1.0 - zh * (1.0 - zh * (1.0 - zh)))", "z.lo", pow_bound)
+    R("pow y times the low part of log x dropped", "  w.lo += y * v.lo;\n", "  w.lo += 0.0 * v.lo;\n", pow_bound)
+    R("pow low part of y log x not in the exponential", "xl - nd * GMATH_EXP_L2);", "0.0 * xl - nd * GMATH_EXP_L2);", pow_bound)
+    R("pow is 1 below 2^-45", "#define GMATH_CR_POW_TINY 0x1p-55", "#define GMATH_CR_POW_TINY 0x1p-45", pow_corpus)
+    R("pow is 1 for y below 2^-50", "#define GMATH_CR_POW_Y_SMALL 0x1p-65", "#define GMATH_CR_POW_Y_SMALL 0x1p-50", pow_corpus)
+    R("pow exact cases left to the slow path", "  if (gmath_cr_pow_exact(x, y, &value)) {\n", "  if (gmath_cr_pow_exact(x, y, &value) && y == 0) {\n", pow_corpus)
+    R("pow exact cases never found", "(y < 0 ? -E : E) * (int)N);\n  return 1;", "(y < 0 ? -E : E) * (int)N);\n  return 0;", pow_claims, pow_found)
+    R("pow exact for a negative y of any x", "if (y < 0 && s != 1) {", "if (y < 0 && s == 0) {", pow_found, pow_claims)
+    R("pow exact with an odd exponent of 2 halved", "if ((E & 1) != 0 || s == 0) {", "if (s == 0) {", pow_claims)
+    R("pow exact exponent of 2 not halved", "    E /= 2;\n", "    E /= 1;\n", pow_found)
+    R("pow exact root of a number that is no square", "return r * r == m ? r : 0;", "return r;", pow_claims)
+    R("pow exact roots only up to 2^26", "uint64_t b = 1ull << 26;", "uint64_t b = 1ull << 25;", pow_found)
+    R("pow exact without the midpoints", "power > 0x003fffffffffffffull / s", "power > 0x001fffffffffffffull / s", pow_found)
+    R("pow exact of 55 bits", "power > 0x003fffffffffffffull / s", "power > 0x007fffffffffffffull / s", pow_found)
+    R("pow exact with an even y taken for its odd part", "  N <<= F; /*", "  N <<= 0; /*", pow_found)
+    R("pow exact power of two for a negative y inverted", "(y < 0 ? -E : E) * (int)N", "E * (int)N", pow_claims)
+    R("pow exact subnormal x one binade off", "    f = 1;\n  }\n  *e = f - 1075;", "    f = 0;\n  }\n  *e = f - 1075;", pow_found)
+    R("pow slow bound too coarse", "#define GMATH_CR_POW_MP_ERROR 238", "#define GMATH_CR_POW_MP_ERROR 150", pow_corpus)
+    R("pow slow logarithm short of what y magnifies", "for (int i = 49; i >= 0; --i) {", "for (int i = 45; i >= 0; --i) {", "PowSlowPathMeetsItsBound")
+    R("pow slow from the fast logarithm", "gmath_cr_log_mp(rm_raw(gmath_bits(x), 52, 1023))));", "rm_raw(gmath_bits(gmath_log(x)), 52, 1023)));", pow_corpus)
 
     R("log2 fast path trusted for every argument", *trusted("gmath_cr_log_rebase_mp(x, gmath_cr_inv_ln2)"), "Log2CorpusBitForBit")
     R("log10 fast path trusted for every argument", *trusted("gmath_cr_log_rebase_mp(x, gmath_cr_inv_ln10)"), "Log10CorpusBitForBit")
@@ -687,6 +704,7 @@ def main():
     TT("table/exp row 100 hi down one ulp", [row_patch(ET, EXPTAB, 100, 0, "down")], "ExpTableMatchesTwoToTheJOver128")
     TT("table/log row 40 t_lo up one ulp", [row_patch(ET, LOGROWS, 40, 2, "up")], "LogRowsAreMinusLogOfTheirMultiplier")
     TT("table/log row 10 c has 27 bits", [row_patch(ET, LOGROWS, 10, 0, "up")], "LogRowsAreMinusLogOfTheirMultiplier")
+    TT("table/log offset pattern shifted", [define_patch(ET, "GMATH_LOG_OFF", "0x3FE6B00000000000ULL")], "LogRowsAreMinusLogOfTheirMultiplier")
     TT("table/log row 74 c not 1", [row_patch(ET, LOGROWS, 74, 0, "up")], "LogRowsAreMinusLogOfTheirMultiplier")
     TT("table/atan2 row 30 lo zeroed", [row_patch(AT, AROWS, 30, 1, "zero")], "Atan2RowsAreTheTaylorSeriesOfArctangent")
     TT("table/atan2 row 3 hi up one ulp (unread)", [row_patch(AT, AROWS, 3, 0, "up")], "Atan2RowsAreTheTaylorSeriesOfArctangent")
@@ -695,12 +713,13 @@ def main():
     TT("table/hypot start row 5 off by 1%", [(HT, hypot_row(5)[0], hypot_row(5)[1])], "HypotReciprocalSquareRootStart")
     TT("table/hypot start row 300 off by 1%", [(HT, hypot_row(300)[0], hypot_row(300)[1])], "HypotReciprocalSquareRootStart")
     TT("table/exp poly c3 off by 2^-6 (the table test sees it)", [coef_patch(ET, "gmath_exp_poly", 3, "rel", rel(6))], "ExpPolynomialOverTheReducedRange")
-    TT("table/log dd poly R3 off by 2^-4", [coef_patch(ET, "gmath_log_dd_poly", 3, "rel", rel(4))], "LogPolynomialsOverTheirRange")
+    for label, k, delta in EXP_C:
+        TT("table/exp poly %s off by %g" % (label, delta), [coef_patch(ET, "gmath_exp_poly", k, "rel", delta)], "ExpPolynomialOverTheReducedRange")
+    TT("table/exp magic number 2^52 not 1.5 * 2^52", [define_patch(E, "GMATH_EXP_MAGIC", "0x1.0p52")], "ConstantsAreTheirDefinitions")
     TT("table/log2f Taylor quadratic wrong", [(E, "double p = z + (z * z) * (-0.5 + z *", "double p = z + (z * z) * (-0.25 + z *")], "Log2FloatKernelHasSubUlpReserve")
     TT("table/atan2 poly P5 off by 2^-4", [coef_patch(AT, "gmath_atan2_poly", 5, "rel", rel(4))], "Atan2DirectPolynomialOverItsRange")
     TT("table/L1 not 30 bits", [define_patch(ET, "GMATH_EXP_L1", "0x1.62e42fe800001p-8")], "ConstantsAreTheirDefinitions")
     TT("table/ln2 low part dropped", [define_patch(ET, "GMATH_LN2_LO", "0x0p+0")], "ConstantsAreTheirDefinitions")
-    TT("table/log index not masked to the table", [(E, "uint64_t j = (tmp >> (52 - GMATH_LOG_ROW_BITS)) & ((1u << GMATH_LOG_ROW_BITS) - 1u);", "uint64_t j = (tmp >> (52 - GMATH_LOG_ROW_BITS)) & ((1u << (GMATH_LOG_ROW_BITS + 1)) - 1u);")], "IndicesAreInRangeForEveryArgument")
 
     # ----- corpus: the oracle's data is wrong or missing -----
     def corpus_variant(name, edit):

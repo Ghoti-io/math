@@ -62,18 +62,19 @@ static inline int gmath_cr_test(double h, double l, double e, double * out) {
   return low == high;
 }
 
-/* The relative error bound, 2^-GMATH_CR_MP_ERROR, that every multiprecision
- * evaluation must meet (and is shown to, where each is written). */
+/* The relative error bound, 2^-GMATH_CR_MP_ERROR, that the multiprecision
+ * evaluations must meet (and are shown to, where each is written).  gmath_pow's
+ * has a bound of its own. */
 #define GMATH_CR_MP_ERROR 240
 
 /*
- * The multiprecision test.  |v - u| <= 2^-GMATH_CR_MP_ERROR |u|.  *bits gets the
+ * The multiprecision test.  |v - u| <= 2^-error |u|.  *bits gets the
  * binary64 rounding of u (with overflow to infinity and gradual underflow);
  * returns 1 if both ends of the error interval round to it, so that it is the
  * rounding of v.
  */
-static inline int gmath_cr_mp_test(rmp u, uint64_t * bits) {
-  rmp e = rm_scale(u, -GMATH_CR_MP_ERROR);
+static inline int gmath_cr_mp_test(rmp u, int error, uint64_t * bits) {
+  rmp e = rm_scale(u, -error);
   *bits = rm_pack(u, 52, 1023);
   return rm_pack(rm_sub(u, e), 52, 1023) == *bits && rm_pack(rm_add(u, e), 52, 1023) == *bits;
 }
