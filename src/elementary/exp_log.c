@@ -36,6 +36,12 @@
  * arguments the fast test cannot decide (about one in 4096 for exp, fewer for
  * the logarithms), is in the 256-bit format of remaining_mp.h.
  *
+ * The polynomials of the fast paths are summed in pairs (Estrin's scheme) and not
+ * from the last term up (Horner's), so that a processor can work on the pairs at
+ * once; a call is longer than a processor looks ahead, and its time is that of its
+ * longest chain of operations.  The first coefficient is added last and dominates, by
+ * a factor of 100 or more, so the inner sums' roundings are a small part of one u.
+ *
  * Why the result is right.  The value is never a double or a midpoint of two,
  * outside the cases decided before any rounding test, so a precise enough
  * approximation decides it:
@@ -191,7 +197,7 @@ static inline gmath_pair gmath_cr_exp_fast(double x, double xl, int * k) {
   double th = gmath_exp_tab[2 * j];
   double tl = gmath_exp_tab[2 * j + 1];
   double r2 = r * r;
-  double q = r2 * (0.5 + r * (1.0 / 6.0 + r * (1.0 / 24.0 + r * (1.0 / 120.0 + r * (1.0 / 720.0)))));
+  double q = 0.5 * r2 + (r2 * r) * ((1.0 / 6.0 + r * (1.0 / 24.0)) + r2 * (1.0 / 120.0 + r * (1.0 / 720.0)));
   gmath_pair s = gmath_two_prod(th, r);
   gmath_pair h = gmath_fast_two_sum(th, s.hi);
   double l = ((h.lo + s.lo) + tl) + (th * (q + (rl + rl * r)) + tl * (r + q));
@@ -326,8 +332,9 @@ static rmp gmath_cr_expm1_mp(double x) {
  */
 static inline gmath_pair gmath_cr_expm1_series(double x, double * err) {
   gmath_pair sq = gmath_two_sqr(x);
-  double p = 1.0 / 5040.0 + x * (1.0 / 40320.0 + x * (1.0 / 362880.0 + x * (1.0 / 3628800.0)));
-  p = 1.0 / 6.0 + x * (1.0 / 24.0 + x * (1.0 / 120.0 + x * (1.0 / 720.0 + x * p)));
+  double x2 = sq.hi;
+  double p = (1.0 / 5040.0 + x * (1.0 / 40320.0)) + x2 * (1.0 / 362880.0 + x * (1.0 / 3628800.0));
+  p = 1.0 / 6.0 + ((x * (1.0 / 24.0) + x2 * (1.0 / 120.0 + x * (1.0 / 720.0))) + (x2 * x2) * p);
   double c3 = (x * sq.hi) * p;
   gmath_pair s = gmath_fast_two_sum(x, 0.5 * sq.hi);
   gmath_pair v = gmath_fast_two_sum(s.hi, (s.lo + 0.5 * sq.lo) + c3);
@@ -493,8 +500,9 @@ static inline gmath_pair gmath_cr_log_sum(int e, const double * row, gmath_pair 
   double zh = z.hi;
   double zl = z.lo;
   gmath_pair sq = gmath_two_sqr(zh);
-  double p = 1.0 / 7.0 + zh * (-1.0 / 8.0 + zh * (1.0 / 9.0 + zh * (-1.0 / 10.0)));
-  p = 1.0 / 3.0 + zh * (-1.0 / 4.0 + zh * (1.0 / 5.0 + zh * (-1.0 / 6.0 + zh * p)));
+  double z2 = sq.hi;
+  double p = (1.0 / 7.0 + zh * (-1.0 / 8.0)) + z2 * (1.0 / 9.0 + zh * (-1.0 / 10.0));
+  p = 1.0 / 3.0 + ((zh * (-1.0 / 4.0) + z2 * (1.0 / 5.0 + zh * (-1.0 / 6.0))) + (z2 * z2) * p);
   double c3 = (zh * sq.hi) * p;
   double ed = gmath_small_int(e);
   gmath_pair s1 = gmath_fast_two_sum(ed * GMATH_LN2_HI + row[1], zh);
@@ -876,9 +884,11 @@ static inline gmath_pair gmath_cr_log_pair(int e, double m, const double * row) 
   g.lo += t.lo + (zh * GMATH_CR_THIRD_LO - 0.25 * sq.lo);
   gmath_pair c3 = gmath_two_prod(sq.hi, g.hi);
   c3.lo += sq.hi * g.lo + sq.lo * g.hi;
-  double p = 1.0 / 8.0 + zh * (-1.0 / 9.0 + zh * (1.0 / 10.0 + zh * (-1.0 / 11.0)));
-  p = 1.0 / 5.0 + zh * (-1.0 / 6.0 + zh * (1.0 / 7.0 - zh * p));
-  double c5 = ((sq.hi * sq.hi) * zh) * p;
+  double z2 = sq.hi;
+  double z4 = z2 * z2;
+  double p = (1.0 / 9.0 + zh * (-1.0 / 10.0)) + z2 * (1.0 / 11.0);
+  p = 1.0 / 5.0 + ((zh * (-1.0 / 6.0) + z2 * (1.0 / 7.0 + zh * (-1.0 / 8.0))) + z4 * p);
+  double c5 = (z4 * zh) * p;
   double ed = gmath_small_int(e);
   gmath_pair s1 = gmath_fast_two_sum(ed * GMATH_LN2_HI + row[1], zh);
   gmath_pair s2 = gmath_two_sum(s1.hi, -0.5 * sq.hi);
@@ -1183,8 +1193,9 @@ static inline gmath_pair gmath_cr_sinh_series(double x, double * err) {
   gmath_pair t3 = gmath_cr_mul_pair(cube, GMATH_CR_SIXTH_HI, GMATH_CR_SIXTH_LO);
   gmath_pair t5 = gmath_cr_mul_pair(gmath_cr_mul_pair(cube, sq.hi, sq.lo), GMATH_CR_120TH_HI, GMATH_CR_120TH_LO);
   double z = sq.hi;
-  double p = 1.0 / 6227020800.0 + z * (1.0 / 1307674368000.0 + z * (1.0 / 355687428096000.0 + z * (1.0 / 121645100408832000.0)));
-  p = 1.0 / 5040.0 + z * (1.0 / 362880.0 + z * (1.0 / 39916800.0 + z * p));
+  double z2 = z * z;
+  double p = (1.0 / 6227020800.0 + z * (1.0 / 1307674368000.0)) + z2 * (1.0 / 355687428096000.0 + z * (1.0 / 121645100408832000.0));
+  p = 1.0 / 5040.0 + ((z * (1.0 / 362880.0) + z2 * (1.0 / 39916800.0)) + (z2 * z) * p);
   double c7 = ((cube.hi * z) * z) * p;
   gmath_pair s1 = gmath_fast_two_sum(x, t3.hi);
   gmath_pair s2 = gmath_fast_two_sum(s1.hi, t5.hi);
@@ -1209,8 +1220,9 @@ static inline gmath_pair gmath_cr_cosh_series(double x, double * err) {
   gmath_pair sq = gmath_two_sqr(x);
   gmath_pair t4 = gmath_cr_mul_pair(gmath_cr_mul_pair(sq, sq.hi, sq.lo), GMATH_CR_24TH_HI, GMATH_CR_24TH_LO);
   double z = sq.hi;
-  double p = 1.0 / 87178291200.0 + z * (1.0 / 20922789888000.0 + z * (1.0 / 6402373705728000.0 + z * (1.0 / 2432902008176640000.0)));
-  p = 1.0 / 720.0 + z * (1.0 / 40320.0 + z * (1.0 / 3628800.0 + z * (1.0 / 479001600.0 + z * p)));
+  double z2 = z * z;
+  double p = (1.0 / 87178291200.0 + z * (1.0 / 20922789888000.0)) + z2 * (1.0 / 6402373705728000.0 + z * (1.0 / 2432902008176640000.0));
+  p = 1.0 / 720.0 + ((z * (1.0 / 40320.0) + z2 * (1.0 / 3628800.0 + z * (1.0 / 479001600.0))) + (z2 * z2) * p);
   double c6 = ((z * z) * z) * p;
   gmath_pair s1 = gmath_fast_two_sum(1.0, 0.5 * sq.hi);
   gmath_pair s2 = gmath_fast_two_sum(s1.hi, t4.hi);

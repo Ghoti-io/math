@@ -26,7 +26,8 @@ def main():
     if run(['git','rev-parse',REVISION+'^{commit}']).decode().strip()!=REVISION:raise RuntimeError('prior revision unavailable')
     source=run(['git','show',REVISION+':src/elementary/ieee_remainder.c'])
     helper=run(['git','show',REVISION+':src/elementary/elem_common.h'])
-    if helper!=Path('src/elementary/elem_common.h').read_bytes():raise RuntimeError('current helper differs from prior source')
+    # The prior source is compiled with its own helper; the metadata records the current one too.
+    current_helper=Path('src/elementary/elem_common.h').read_bytes()
     a.out.mkdir(parents=True,exist_ok=True)
     (a.out/'ieee_remainder.c').write_bytes(source);(a.out/'elem_common.h').write_bytes(helper)
     public=a.out/'public.o';prior=a.out/'prior.o'
@@ -44,7 +45,7 @@ def main():
         renames+=['--redefine-sym',found[0]+'=gmath_ieee_prior_'+function]
     run(shlex.split(a.objcopy)+renames+[str(public),str(prior)])
     if sorted(symbols(prior))!=sorted('gmath_ieee_prior_'+f for f in functions):raise RuntimeError('prior public symbol rename failed')
-    metadata=dict(revision=REVISION,object_sha256=digest_file(prior),flags_sha256=flags_digest(flags),compiler_sha256=compiler_digest(a.cc),source_sha256=hashlib.sha256(source).hexdigest(),helper_sha256=hashlib.sha256(helper).hexdigest(),compiler_command=cc,library_arguments=flags)
+    metadata=dict(revision=REVISION,object_sha256=digest_file(prior),flags_sha256=flags_digest(flags),compiler_sha256=compiler_digest(a.cc),source_sha256=hashlib.sha256(source).hexdigest(),helper_sha256=hashlib.sha256(helper).hexdigest(),current_helper_sha256=hashlib.sha256(current_helper).hexdigest(),compiler_command=cc,library_arguments=flags)
     Path(str(prior)+'.json').write_text(json.dumps(metadata,indent=2)+'\n')
     print('IEEE remainder prior object rebuilt from '+REVISION+': '+str(prior))
 

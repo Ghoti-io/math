@@ -33,7 +33,8 @@ def main():
     double=run(['git','show',REVISION+':src/elementary/cbrt.c'])
     table=run(['git','show',REVISION+':src/elementary/cbrt_table.h'])
     helper=run(['git','show',REVISION+':src/elementary/elem_common.h'])
-    if helper!=Path('src/elementary/elem_common.h').read_bytes():raise RuntimeError('current helper differs from prior source')
+    # The prior source is compiled with its own helper; the metadata records the current one too.
+    current_helper=Path('src/elementary/elem_common.h').read_bytes()
     a.out.mkdir(parents=True,exist_ok=True)
     (a.out/'float_cbrt.c').write_bytes(source);(a.out/'elem_common.h').write_bytes(helper)
     (a.out/'cbrt.c').write_bytes(double);(a.out/'cbrt_table.h').write_bytes(table)
@@ -49,7 +50,7 @@ def main():
     run(cc+['-r','-nostdlib','-o',str(public),str(single),str(kernel)])
     run(shlex.split(a.objcopy)+['--redefine-sym',names[0]+'=gmath_cbrtf_prior','--localize-symbol',kernels[0],str(public),str(prior)])
     if symbols(prior)!=['gmath_cbrtf_prior']:raise RuntimeError('prior public symbol rename failed')
-    metadata=dict(revision=REVISION,object_sha256=digest_file(prior),flags_sha256=flags_digest(flags),compiler_sha256=compiler_digest(a.cc),source_sha256=hashlib.sha256(source).hexdigest(),double_source_sha256=hashlib.sha256(double).hexdigest(),table_sha256=hashlib.sha256(table).hexdigest(),helper_sha256=hashlib.sha256(helper).hexdigest(),compiler_command=cc,library_arguments=flags)
+    metadata=dict(revision=REVISION,object_sha256=digest_file(prior),flags_sha256=flags_digest(flags),compiler_sha256=compiler_digest(a.cc),source_sha256=hashlib.sha256(source).hexdigest(),double_source_sha256=hashlib.sha256(double).hexdigest(),table_sha256=hashlib.sha256(table).hexdigest(),helper_sha256=hashlib.sha256(helper).hexdigest(),current_helper_sha256=hashlib.sha256(current_helper).hexdigest(),compiler_command=cc,library_arguments=flags)
     Path(str(prior)+'.json').write_text(json.dumps(metadata,indent=2)+'\n')
     print('cbrtf prior object rebuilt from '+REVISION+': '+str(prior))
 

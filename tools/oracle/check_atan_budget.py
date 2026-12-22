@@ -22,7 +22,7 @@ from atan_reference import fraction,power,round_word,TINY,LARGE,PIO2
 import gmpy2
 ROOT=Path(__file__).resolve().parents[2]
 SOURCE_SHA='82cf1c4705ce0232244742019c248ab12a780f6f56b27458dd808641d61586d2'
-HELPER_SHA='1c5133eec6e6d4c8016779f9575e84c45d212d3b8ffc94fa36f6cbf7d0596992'
+HELPER_SHA='70818234e2455eb0b456851e4013c4996336e437f824955620d81616403f0a2c'
 TABLE_SHA='7934213cfb5f9a4733d93afb9d44a37f23638e0118aa9fe4d3e93a7b5eb9c119'
 
 def main():
@@ -61,7 +61,8 @@ def main():
  # Necessary range conditions for the separately reviewed flag model:
  # the smaller coordinate is above 2^-54 of the larger, so a nonzero reduced
  # quotient is not below 2^-108 (the numerator is a multiple of 2^-108 of it),
- # its cube times 2^-50 and the error of a product of two halves stay normal.
+ # its cube times 2^-50 and the error of a product of two halves stay normal. That
+ # error is one value, whichever way gmath_two_prod finds it.
  assert power(-54)>power(-1022)
  assert power(-108*3-50)>power(-1022)
  assert power(-108*2-106)>power(-1022)

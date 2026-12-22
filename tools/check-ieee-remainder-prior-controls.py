@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # Copyright (C) 2026 Corey Pennycuff
 """Native actual-prior source/state and declared-identity counterfactuals."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -31,7 +32,7 @@ def main():
    if ('baseline library flags' if name=='actual-flags' else 'baseline compiler') not in str(e):raise
   else:raise RuntimeError(name+' invocation identity defect escaped')
  source=subprocess.check_output(['git','show',REVISION+':src/elementary/ieee_remainder.c'],timeout=30).decode();helper=subprocess.check_output(['git','show',REVISION+':src/elementary/elem_common.h'],timeout=30)
- if helper!=Path('src/elementary/elem_common.h').read_bytes():raise RuntimeError('prior helper changed')
+ if metadata.get('helper_sha256')!=hashlib.sha256(helper).hexdigest():raise RuntimeError('prior object was built with another helper')
  (work/'elem_common.h').write_bytes(helper)
  faults=[('control',source,(0,0)),('result',source.replace('return sign|irq_pack(r,e,p,bias);','(void)sign;(void)e;(void)r;return xb;'),(1,1)),('nan-payload',source.replace('return inf|quiet;','return inf|quiet|1u;'),(1,1)),('quotient',source.replace('if(quo)*quo=((xb^yb)&sign_bit)?-(int)q:(int)q;','if(quo){unsigned changed=q?((unsigned)q^8u):0u;*quo=((xb^yb)&sign_bit)?-(int)changed:(int)changed;}'),(1,1)),('invalid',source.replace('(void)gmath_invalid();','(void)0;',1),(1,1)),('null-state',source.replace('uint64_t sign_bit=','if(!quo){errno=732;}uint64_t sign_bit='),(1,1)),('float-only',source.replace('return sign|irq_pack(r,e,p,bias);','return p==23?sign:sign|irq_pack(r,e,p,bias);'),(0,1))]
  for label,text,expected in faults:

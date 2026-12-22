@@ -2782,6 +2782,21 @@ that was not idle, two runs (three of 30 repeats for `sin`, `cos` and `tan`):
 | `log` | 3.1 to 3.5 (10 ns against 3) | 0.5 (subnormal argument) |
 | `pow` | 2.4 to 3.4 (27 to 31 ns against 9 to 11) | 1.6 (results near overflow and underflow) |
 
+**What the time of a call is.** A call of `exp`, `log` or `pow` is 150 to 450 instructions, near
+what a processor looks ahead, so its longest chain of dependent operations costs more than their
+number. The polynomials are therefore summed in pairs (Estrin's scheme), which leaves the error
+bounds as they were, since the first coefficient, added last, still dominates. A caller that waits
+for each result gains: `log` 20 rather than 25 ns, `exp` 21 rather than 24, `pow` 43 rather than 47
+(GCC 16, x86-64). The sine, the tangent and `atan2` gain nothing from it and are left as they were.
+
+**Exact products.** The product of two doubles as a pair (`gmath_two_prod`, `elem_common.h`) is a
+fused multiply-add where the compiler's target has one, and Dekker's seventeen operations elsewhere.
+The pair is unique, so the bits agree. `make check-product` builds both, compares them, and requires
+the committed corpus hash of each; it has also been run under qemu for arm64 and s390x, which take
+the fused one by default. On x86-64 it takes a target that has it, as `-march=x86-64-v3` does: a
+default build cannot assume it, and the library does not choose at run time. There it saves 30% of
+`pow` (28.6 to 20.3 ns), 22% of `tan`, 15% of `exp` and `log`, and 10% of `sin` and `cos`.
+
 And the exact functions of story 4a (ns per call including about 1.5 ns of loop and call
 overhead, best of seven runs of 100 repeats, one core pinned; `gmath` over libm; libm through a
 volatile pointer, so that its `sqrt` is not an inline `sqrtsd` and its `floor` not an inline

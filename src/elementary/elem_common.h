@@ -99,21 +99,39 @@ static inline void gmath_split(double a, double * hi, double * lo) {
   *lo = a - h;
 }
 
-/* Dekker's product: p + e == a * b exactly, p = fl(a * b), barring overflow and
- * underflow of the partial products. */
+/*
+ * The exact product: p + e == a * b exactly, p = fl(a * b), barring overflow and
+ * underflow of the partial products.  p and e are unique, so both ways below give the
+ * same bits: a fused multiply-add where the compiler's target has one in hardware
+ * (__FP_FAST_FMA; it is then an instruction at every optimization level, never a call
+ * of fma in libm), and Dekker's product of split factors elsewhere.
+ * GMATH_DEKKER_PRODUCT asks for the second everywhere; tools/check-product.sh builds
+ * both and compares them.
+ */
+#if defined(__FP_FAST_FMA) && !defined(GMATH_DEKKER_PRODUCT)
+#define GMATH_FUSED_PRODUCT 1
+#endif
+
 static inline gmath_pair gmath_two_prod(double a, double b) {
   gmath_pair r;
-  double ah, al, bh, bl;
   double p = a * b;
+  r.hi = p;
+#ifdef GMATH_FUSED_PRODUCT
+  r.lo = __builtin_fma(a, b, -p);
+#else
+  double ah, al, bh, bl;
   gmath_split(a, &ah, &al);
   gmath_split(b, &bh, &bl);
-  r.hi = p;
   r.lo = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+#endif
   return r;
 }
 
 /* The same for a * a, with one split. */
 static inline gmath_pair gmath_two_sqr(double a) {
+#ifdef GMATH_FUSED_PRODUCT
+  return gmath_two_prod(a, a);
+#else
   gmath_pair r;
   double ah, al;
   double p = a * a;
@@ -121,6 +139,7 @@ static inline gmath_pair gmath_two_sqr(double a) {
   r.hi = p;
   r.lo = ((ah * ah - p) + 2.0 * (ah * al)) + al * al;
   return r;
+#endif
 }
 
 /* A small integer (|k| < 2^31) as a double, exactly, with no integer to double
