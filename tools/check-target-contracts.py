@@ -219,8 +219,9 @@ def main():
     corpus = root / 'tests/corpus'
     legacy = client('legacy', 'tools/corpus-hash.c')
     stdout = run('legacy', [legacy, corpus], timeout=300)
-    if len(stdout) != 7319 or hashlib.sha256(stdout).hexdigest() != '0d972320da7b26f67e45263b52dae60056cc09947bd7342450d97d2fd18ad480':
-        raise RuntimeError('complete legacy stdout differs')
+    # The committed hash, every function's line included, so that a deliberate change of the
+    # corpus needs no second pin here.
+    run('legacy-hash', [root / 'tools/check-corpus-hash.sh', legacy, corpus, corpus / 'trig.hash'], timeout=300)
     # Reuse the calibrated strict downstream source gate and its numerical and
     # warning plants, in addition to the genuine static archive client above.
     py('strict', 'check-strict-build.py', '--cc', a.cc, '--fp-flags=' + ' '.join(fp),
