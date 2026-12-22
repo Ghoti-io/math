@@ -16,6 +16,8 @@
 #   - the two give the same bits, and the integer product where it can be formed
 #     (tools/probe-product.c)
 #   - every elementary function gives the committed corpus hash with either
+#   - gmath_cbrtf gives its pinned bits in all four rounding modes with either: the two
+#     products are the same only in round to nearest, and it promises the others
 #   - a product with its low part spoiled is seen by both checks
 #
 # A default x86-64 build has both, and chooses when it is loaded (fused_choice.h).
@@ -68,6 +70,7 @@ build() {
   done
   for f in "${pids[@]}"; do wait "$f" || fail "$name: a source does not compile"; done
   $cc $flags "$@" tools/corpus-hash.c "${objects[@]}" -o "$d/hash" -lm || fail "$name: the hash probe does not build"
+  $cc $flags "$@" tools/probe-cbrtf.c "${objects[@]}" -o "$d/cbrtf" -lm || fail "$name: the cbrtf probe does not build"
 }
 hash_ok() { tools/check-corpus-hash.sh "$work/run-$1" tests/corpus tests/corpus/trig.hash > "$work/$1.log" 2>&1; }
 wrap() { printf '#!/bin/sh\nexec %s "%s" "$@"\n' "$runner" "$work/$1/hash" > "$work/run-$1"; chmod +x "$work/run-$1"; }
@@ -101,6 +104,7 @@ for v in "${variants[@]}"; do
   [ -z "$want" ] || [ "${out#* }" = "$want" ] || fail "the two products differ: $out, $want"
   want=${out#* }
   wrap $v; hash_ok $v || { cat "$work/$v.log" >&2; fail "$v: a function's bits differ from the committed hash"; }
+  $runner "$work/$v/cbrtf" > "$work/$v.cbrtf.log" 2>&1 || { cat "$work/$v.cbrtf.log" >&2; fail "$v: cbrtf differs from its pinned bits in some rounding mode"; }
 done
 if $runner "$work/planted/product" > /dev/null 2>&1; then fail "a product without its low part passes"; fi
 wrap planted; if hash_ok planted; then fail "the corpus hash does not see a product without its low part"; fi

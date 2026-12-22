@@ -22,7 +22,7 @@ from atan_reference import fraction,power,round_word,TINY,LARGE,PIO2
 import gmpy2
 ROOT=Path(__file__).resolve().parents[2]
 SOURCE_SHA='82cf1c4705ce0232244742019c248ab12a780f6f56b27458dd808641d61586d2'
-HELPER_SHA='8cda01c1e2e5eb990546e870ea14eaa4eee65593966b451f1d669fd7b12573e1'
+HELPER_SHA='4e6ff196d5cd4c32b18ac19766e81f7d0089ba77e602b7e25d830688e17da7a1'
 TABLE_SHA='7934213cfb5f9a4733d93afb9d44a37f23638e0118aa9fe4d3e93a7b5eb9c119'
 
 def main():

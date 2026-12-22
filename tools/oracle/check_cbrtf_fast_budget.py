@@ -18,8 +18,8 @@ from pathlib import Path
 import re
 import struct
 ROOT=Path(__file__).resolve().parents[2]
-FLOAT_SOURCE='e0264392c6d93c78a496088319c643ca0e3306779e96c2201182a898837320a8'
-OLD={'helpers': '8cda01c1e2e5eb990546e870ea14eaa4eee65593966b451f1d669fd7b12573e1', 'table': '20f5db307c5e0008ecd8bed2165ab6652ccbfe21eb00278877515703ea5920b7'}
+FLOAT_SOURCE='6e7bc1107c77ebe17d4295930907cf542d16ecde912b09aafe70f80c83ddf24d'
+OLD={'helpers': '4e6ff196d5cd4c32b18ac19766e81f7d0089ba77e602b7e25d830688e17da7a1', 'table': '20f5db307c5e0008ecd8bed2165ab6652ccbfe21eb00278877515703ea5920b7'}
 MODELS={'fc_word': '7bdb37aadc962939eff24510a7834f1f5cecaa348652a64710ad28c376a318cf', 'fc_value': '30ba48ee242cc51328ab025d555e7704e63b59153eeeebd103e7186c50926d94', 'fc_exact_power': '472dd92d57a04eb9b74164218d17244c579ae1def1b90306502293a81ea1e119', 'fc_seed': '137f4ea992b3609b2b31ea3e09b7af6e2fee58cd71e7b56183a2f2ba978dbc96', 'fc_ix': 'aed1c467155167b5860703d1d3072965f3624552acb265fb40254c0e14d6d146', 'gmath_cbrtf': '972cbc1f4f9c00a09ee256829e3860f0208bc2b32521b4e8716c8e48c0d6b3be', 'fc_double': '9eb35327c36d571c7b286cd3bdc1f53dd1b26303233b673cb751e7d1b44c472f'}
 
 def function(source,name):
@@ -99,15 +99,6 @@ def budget(coefficients):
     e5=u*la*hb;e6=e4+e5+u*(u*a*b+la*lb+e4+e5)
     e7=u*la*lb;ep=e6+e7+u*(u*a*b+e6+e7)
     assert ep<power(-46),'directed product reconstruction error'
-    # Where the target has a fused multiply-add the low part is fma(a,b,-p) instead. In
-    # every mode |a*b-p| is below ulp(p), and a*b-p is a multiple of ulp(a)*ulp(b). With
-    # a and b in the binades of 2^i and 2^j, a*b is below 2^(i+j+2), so ulp(p) is at most
-    # 2^(i+j+1-52) (a p rounded up to 2^(i+j+2) is off by less than that too) and the
-    # quotient is an integer below 2^53: a Double, which the fma returns unrounded. Its
-    # low part is then exact, zero error against the es and ep used here, with the grids
-    # and the ranges above, which are those of the exact product.
-    assert power(1-52)/(power(-52)*power(-52))==power(53),'fused product low part is a Double'
-    assert es>0 and ep>0,'the split product bounds the fused one'
     product_low=u*a*b+ep
     assert product_low<power(-45),'product low-part range'
     em=u*square_low*3

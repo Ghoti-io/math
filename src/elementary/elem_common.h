@@ -101,8 +101,10 @@ static inline void gmath_split(double a, double * hi, double * lo) {
 
 /*
  * The exact product: p + e == a * b exactly, p = fl(a * b), barring overflow and
- * underflow of the partial products.  p and e are unique, so both ways below give the
- * same bits: a fused multiply-add where the compiler's target has one in hardware
+ * underflow of the partial products.  In round to nearest p and e are unique, so both
+ * ways below give the same bits.  In the other modes only the first is exact, and a
+ * file whose bits are promised there asks for the second (float_cbrt.c).  They are a
+ * fused multiply-add where the compiler's target has one in hardware
  * (__FP_FAST_FMA; it is then an instruction at every optimization level, never a call
  * of fma in libm), and Dekker's product of split factors elsewhere.
  * GMATH_FUSED_COPY is a file compiled for a processor that has one (fused_choice.h).

@@ -2791,8 +2791,11 @@ for each result gains: `log` 20 rather than 25 ns, `exp` 21 rather than 24, `pow
 
 **Exact products.** The product of two doubles as a pair (`gmath_two_prod`, `elem_common.h`) is a
 fused multiply-add where the compiler's target has one, and Dekker's seventeen operations elsewhere.
-The pair is unique, so the bits agree. `make check-product` builds both, compares them, and requires
-the committed corpus hash of each; it has also been run under qemu for arm64 and s390x, which take
+In round to nearest the pair is unique, so the bits agree. In the directed modes, where results are
+not promised in general, the split product is not exact and the fused one is; `gmath_cbrtf` does
+keep its bits there, and so is built with split products everywhere. `make check-product` builds
+both, compares them, and requires the committed corpus hash of each, and of `gmath_cbrtf` its pinned
+results in all four modes; it has also been run under qemu for arm64 and s390x, which take
 the fused one by default. On x86-64 a target that has it takes it everywhere, as
 `-march=x86-64-v3` does; a default build cannot assume it, and chooses when it is loaded.
 

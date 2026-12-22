@@ -24,6 +24,11 @@
  * before it rounded correctly, so that no Float result moves in any rounding
  * mode. See documentation/design.md.
  */
+/* Split products on every target: in the directed modes a fused one is exact where
+ * these are not, and moves some exact cubes, 3375 rounded down among them. */
+#ifndef GMATH_DEKKER_PRODUCT
+#define GMATH_DEKKER_PRODUCT 1
+#endif
 #include "elem_common.h"
 #include <ghoti.io/math/elementary.h>
 #include <float.h>
