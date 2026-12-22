@@ -76,8 +76,11 @@
 #include "cr_constants.h"
 #include "cr_driver.h"
 #include "elem_common.h"
+#include "fused_choice.h"
 #include "trig_kernel_table.h"
 #include "trig_tables.h"
+
+GMATH_FUSED_CHOOSER
 
 /* pi/4 rounded to a double (0x1.921fb54442d18p-1): up to it no reduction is
  * needed. */
@@ -658,6 +661,7 @@ double gmath_cos(double x) {
 }
 
 double gmath_tan(double x) {
+  GMATH_FUSED_CALL(gmath_fused_tan(x))
   uint64_t xb = gmath_bits(x);
   uint64_t ab = xb & GMATH_ABS_MASK;
   if (gmath_trig_is_edge(ab)) {

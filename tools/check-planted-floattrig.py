@@ -89,7 +89,7 @@ def main():
         test_object = env['PLANT_TEST_OBJ']
         ld_path = env['PLANT_LD_PATH']
         probe = env['PLANT_PROBE']
-        trig_object = env['PLANT_TRIG_OBJ']
+        trig_objects = shlex.split(env['PLANT_TRIG_OBJ'])
     except KeyError as error:
         raise RuntimeError('missing required environment setting %s' % error) from error
     original = (SOURCE / 'floattrig.c').read_text()
@@ -120,7 +120,7 @@ def main():
             raise RuntimeError('%s: compile failed:\n%s' % (name, output_tail(compile_log)))
         link_log = stage / 'link.log'
         binary = stage / 'testFloattrig'
-        rc = command(cxx + ['-o', str(binary), test_object, str(stage / 'floattrig.o'), trig_object] +
+        rc = command(cxx + ['-o', str(binary), test_object, str(stage / 'floattrig.o'), *trig_objects] +
                      ldflags, link_log)
         if rc != 0:
             raise RuntimeError('%s: link failed:\n%s' % (name, output_tail(link_log)))
@@ -163,7 +163,7 @@ def main():
             helper_binary = stage / 'testFloattrigReduce'
             log = stage / 'helper-link.log'
             rc = command(cxx + ['-o', str(helper_binary), str(helper_obj),
-                         str(stage / 'floattrig.o'), trig_object] + ldflags, log)
+                         str(stage / 'floattrig.o'), *trig_objects] + ldflags, log)
             if rc != 0:
                 raise RuntimeError('%s: staged helper link failed:\n%s' % (name, output_tail(log)))
             log = stage / 'helper-test.log'

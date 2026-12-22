@@ -105,10 +105,11 @@ static inline void gmath_split(double a, double * hi, double * lo) {
  * same bits: a fused multiply-add where the compiler's target has one in hardware
  * (__FP_FAST_FMA; it is then an instruction at every optimization level, never a call
  * of fma in libm), and Dekker's product of split factors elsewhere.
+ * GMATH_FUSED_COPY is a file compiled for a processor that has one (fused_choice.h).
  * GMATH_DEKKER_PRODUCT asks for the second everywhere; tools/check-product.sh builds
  * both and compares them.
  */
-#if defined(__FP_FAST_FMA) && !defined(GMATH_DEKKER_PRODUCT)
+#if (defined(__FP_FAST_FMA) || defined(GMATH_FUSED_COPY)) && !defined(GMATH_DEKKER_PRODUCT)
 #define GMATH_FUSED_PRODUCT 1
 #endif
 

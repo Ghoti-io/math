@@ -122,7 +122,7 @@ from pathlib import Path
 SRC = Path("src/elementary")
 CORPUS = Path("tests/corpus")
 ORACLE_TEST = "Elementary.CorpusIsWithinOneUlp"
-SOURCES = ("elem_common.h", "exp_log.c", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "explog.c", "explog_tables.h", "logbase_constants.h", "atan2.c", "atan2_table.h", "hypot.c", "hypot_table.h", "sqrt_impl.h", "cr_sqrt.h",
+SOURCES = ("elem_common.h", "fused_choice.h", "exp_log.c", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "explog.c", "explog_tables.h", "logbase_constants.h", "atan2.c", "atan2_table.h", "hypot.c", "hypot_table.h", "sqrt_impl.h", "cr_sqrt.h",
            "trig.c", "trig_tables.h", "trig_kernel_table.h", "cbrt.c", "cbrt_table.h")
 OBJECTS = ("exp_log", "explog", "atan2", "hypot")
 TABLE_TEST = "tests/unit/test_elementary_tables.cpp"
@@ -310,8 +310,9 @@ def main():
                 objs.append(str(d / (o + ".o")))
             else:
                 objs.append(str(obj_dir / (o + ".o")))
-        # hypot's exact path is gmath_hypot_result, in the build's own hypot_n object
-        r = subprocess.run(cxx + ["-o", str(d / "testElementary"), test_obj] + objs + [str(obj_dir / "hypot_n.o")] + ldflags,
+        # hypot's exact path is gmath_hypot_result, in the build's own hypot_n object; the build's own
+        # exp_log object, where it is used, calls the copies in exp_log_fused (fused_choice.h)
+        r = subprocess.run(cxx + ["-o", str(d / "testElementary"), test_obj] + objs + [str(obj_dir / "hypot_n.o"), str(obj_dir / "exp_log_fused.o")] + ldflags,
                            capture_output=True, text=True)
         if r.returncode != 0:
             fail("%s: the planted test does not link:\n%s%s" % (name, r.stdout, r.stderr))

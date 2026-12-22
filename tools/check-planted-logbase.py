@@ -16,7 +16,7 @@ import sys
 SOURCE = Path('src/elementary')
 DOUBLE = 'exp_log.c'
 FLOAT = 'explog.c'
-HEADERS = ('elem_common.h', 'explog_tables.h', 'logbase_constants.h', 'cr_constants.h', 'cr_driver.h',
+HEADERS = ('elem_common.h', 'fused_choice.h', 'explog_tables.h', 'logbase_constants.h', 'cr_constants.h', 'cr_driver.h',
            'remaining_mp.h', 'cr_sqrt.h', 'sqrt_impl.h', 'hypot_table.h')
 # Accuracy defects of log2 and log10 that no corpus value shows are planted by
 # check-planted-elem.py (its rounding family).

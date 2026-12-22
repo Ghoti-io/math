@@ -30,6 +30,7 @@
 #define gmath_cos test_copy_of_gmath_cos
 #define gmath_tan test_copy_of_gmath_tan
 
+#define GMATH_NO_FUSED_CHOICE 1 /* the functions included here, not the other copy of them */
 #include "../../src/elementary/trig.c"
 
 #include <cmath>

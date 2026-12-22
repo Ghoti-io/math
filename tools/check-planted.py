@@ -72,7 +72,7 @@ other_objs = shlex.split(env["PLANT_OTHER_OBJS"])
 SRC = Path("src/elementary")
 CORPUS = Path("tests/corpus")
 ORACLE_TEST = "Trig.CorpusIsCorrectlyRounded"
-SOURCES = ("trig.c", "trig_tables.h", "trig_kernel_table.h", "cr_constants.h", "cr_driver.h", "elem_common.h",
+SOURCES = ("trig.c", "trig_tables.h", "trig_kernel_table.h", "cr_constants.h", "cr_driver.h", "elem_common.h", "fused_choice.h",
            "remaining_mp.h")
 JOBS = int(env.get("PLANT_JOBS", "4"))
 ONLY = env.get("PLANT_ONLY", "")

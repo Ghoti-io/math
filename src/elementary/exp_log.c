@@ -87,7 +87,10 @@
 #include "cr_sqrt.h"
 #include "elem_common.h"
 #include "explog_tables.h"
+#include "fused_choice.h"
 #include "logbase_constants.h"
+
+GMATH_FUSED_CHOOSER
 
 /*
  * What gmath_cr_slow_result returns when the slow test decides nothing.  The searches
@@ -271,6 +274,7 @@ static double gmath_cr_exp_edge(double x) {
 }
 
 double gmath_exp(double x) {
+  GMATH_FUSED_CALL(gmath_fused_exp(x))
   uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
   if (ab - gmath_bits(GMATH_CR_EXP_TINY) >= gmath_bits(708.0) - gmath_bits(GMATH_CR_EXP_TINY)) {
     return gmath_cr_exp_edge(x);
@@ -548,6 +552,7 @@ static double gmath_cr_log_special(double x) {
 }
 
 double gmath_log(double x) {
+  GMATH_FUSED_CALL(gmath_fused_log(x))
   uint64_t xb = gmath_bits(x);
   if (xb - 1 >= GMATH_INF_BITS - 1) {
     return gmath_cr_log_special(x);
@@ -994,6 +999,7 @@ static int gmath_cr_integer_class(uint64_t ay) {
 /* A negative x with an integer y uses |x| and the parity of y.  The special values
  * are the ladder of C99 Annex F.9.4.4. */
 double gmath_pow(double x, double y) {
+  GMATH_FUSED_CALL(gmath_fused_pow(x, y))
   uint64_t xb = gmath_bits(x);
   uint64_t yb = gmath_bits(y);
   const uint64_t one = 0x3ff0000000000000ull;

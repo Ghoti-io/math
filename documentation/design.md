@@ -2793,9 +2793,31 @@ for each result gains: `log` 20 rather than 25 ns, `exp` 21 rather than 24, `pow
 fused multiply-add where the compiler's target has one, and Dekker's seventeen operations elsewhere.
 The pair is unique, so the bits agree. `make check-product` builds both, compares them, and requires
 the committed corpus hash of each; it has also been run under qemu for arm64 and s390x, which take
-the fused one by default. On x86-64 it takes a target that has it, as `-march=x86-64-v3` does: a
-default build cannot assume it, and the library does not choose at run time. There it saves 30% of
-`pow` (28.6 to 20.3 ns), 22% of `tan`, 15% of `exp` and `log`, and 10% of `sin` and `cos`.
+the fused one by default. On x86-64 a target that has it takes it everywhere, as
+`-march=x86-64-v3` does; a default build cannot assume it, and chooses when it is loaded.
+
+**The choice on x86-64** (`fused_choice.h`). In a default build `exp`, `log`, `pow` and `tan` are
+compiled twice from the same source, the second time with the instruction (`exp_log_fused.c`,
+`trig_fused.c`). A function that runs when the library is loaded asks the processor and sets a
+flag, and each of the four begins with a test of it. Measured, with the test in it (GCC 16; calls
+that overlap, and calls that each wait for the last):
+
+| | overlapping | waiting |
+|---|---|---|
+| `pow` | 31.9 to 22.9 ns | 44.1 to 39.1 ns |
+| `tan`, below pi/4 | 16.1 to 12.3 ns | 38.2 to 34.2 ns |
+| `exp` | 11.6 to 10.1 ns | 20.4 to 20.3 ns |
+| `log` | 11.1 to 9.9 ns | 22.8 to 22.0 ns |
+
+A pointer to the function costs the same as the flag, within 0.3 ns, and was not taken: it would be
+a writable pointer to code. The loader's own choice (`ifunc`) saves the test, and exists on ELF
+systems only. `sin` and `cos` gain 10% to 16% when calls overlap and lose 3% to 7% when each waits,
+so they are not chosen. The second copies add 46 kB. `make check-product` holds this build to the
+committed hash, requires fused instructions in those two files and in no other, and spoils the
+fused product alone: the hash is then wrong where the processor has the instruction, and right on
+one that does not have it (`qemu-x86_64 -cpu Nehalem`, where that is installed), so each copy runs
+where it should. The gates that plant a defect in one source file build it with
+`GMATH_NO_FUSED_CHOICE`, since the other copy would hide the defect.
 
 And the exact functions of story 4a (ns per call including about 1.5 ns of loop and call
 overhead, best of seven runs of 100 repeats, one core pinned; `gmath` over libm; libm through a

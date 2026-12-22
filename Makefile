@@ -214,6 +214,9 @@ CFLAGS += -DGMATH_STATIC
 CXXFLAGS += -DGMATH_STATIC
 endif
 LIB_CFLAGS := $(CFLAGS) -fvisibility=hidden -DGMATH_BUILD $(EXTRA_CFLAGS)
+# For a gate that builds one source file with a defect in it: without the second copy of
+# exp, log, pow and tan (src/elementary/fused_choice.h), which would hide the defect.
+PLANT_LIB_CFLAGS := $(LIB_CFLAGS) -DGMATH_NO_FUSED_CHOICE
 # C++ callers must see the library query backend selected through C flags.
 override CXXFLAGS += $(filter -DGMATH_NEARBY_FENV_QUERY%,$(LIB_CFLAGS))
 # The production library and examples are C and must not inherit host libm
@@ -858,7 +861,7 @@ corpus-hash-update: $(HASH_PROBE) ## Rewrite tests/corpus/trig.hash from this bu
 
 CHECK_PLANTED_PARTS := check-planted-exact check-planted-decimal check-planted-remainder check-planted-extrema check-planted-logbase check-planted-exp2 check-planted-exp2f check-planted-expf check-planted-logf check-planted-log10f check-planted-hypotf check-planted-atan2f check-planted-cbrt check-planted-floatbasic check-planted-floattrig
 check-planted: $(CHECK_PLANTED_PARTS) $(OBJ_DIR)/tests/test_trig.o $(OBJ_DIR)/tests/test_elementary.o $(HASH_PROBE) $(LIBOBJECTS) ## Fail unless each planted defect fails its tests and the control passes
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_trig.o' PLANT_PROBE_CFLAGS='$(CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX_INCLUDE='$(INCLUDE) -Itests' \
@@ -866,7 +869,7 @@ check-planted: $(CHECK_PLANTED_PARTS) $(OBJ_DIR)/tests/test_trig.o $(OBJ_DIR)/te
 	 PLANT_OTHER_OBJS='$(filter-out $(OBJ_DIR)/elementary/trig.o,$(filter $(OBJ_DIR)/elementary/%.o,$(LIBOBJECTS)))' \
 	 PLANT_JOBS='$(PLANT_JOBS)' \
 	 python3 tools/check-planted.py
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_elementary.o' PLANT_PROBE_CFLAGS='$(CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX_INCLUDE='$(INCLUDE) -Itests' \
@@ -879,7 +882,7 @@ check-decimal-table: ## Fail unless the powers of ten are the generator's, with 
 	@python3 tools/gen_decimal_pow10.py --check
 
 check-planted-decimal: $(OBJ_DIR)/tests/test_decimal.o $(LIBOBJECTS) ## Fail unless each planted defect in the decimal conversions fails testDecimal (and the corpus hash) and the control passes
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(DEP_LIBS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_decimal.o' PLANT_PROBE_CFLAGS='$(CFLAGS) $(INCLUDE)' \
 	 PLANT_OTHER_OBJS='$(filter-out $(OBJ_DIR)/decimal/parse.o $(OBJ_DIR)/decimal/shortest.o,$(LIBOBJECTS))' \
@@ -887,7 +890,7 @@ check-planted-decimal: $(OBJ_DIR)/tests/test_decimal.o $(LIBOBJECTS) ## Fail unl
 	 python3 tools/check-planted-decimal.py
 
 check-planted-bigint: $(LIBOBJECTS) ## Fail unless the bounded-work test passes under the work probe and fails for each planted defect in the job accounting
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_CXX_INCLUDE='$(INCLUDE) -Itests' \
 	 PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(DEP_LIBS) $(GTEST_FLAGS)' \
 	 PLANT_OTHER_OBJS='$(filter-out $(OBJ_DIR)/bigint/job.o,$(LIBOBJECTS))' \
@@ -896,7 +899,7 @@ check-planted-bigint: $(LIBOBJECTS) ## Fail unless the bounded-work test passes 
 
 check-bigint-subquadratic: $(LIBOBJECTS) ## Fail unless the corpus and the work bound hold with every subquadratic method taken at its smallest size, and each planted defect in them is caught
 	@python3 tools/gen_ntt_constants.py --check src/bigint/job.c
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_CXX_INCLUDE='$(INCLUDE) -Itests' \
 	 PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(DEP_LIBS) $(GTEST_FLAGS)' \
 	 PLANT_OTHER_OBJS='$(filter-out $(OBJ_DIR)/bigint/job.o,$(LIBOBJECTS))' \
@@ -904,7 +907,7 @@ check-bigint-subquadratic: $(LIBOBJECTS) ## Fail unless the corpus and the work 
 	 PLANT_CORPUS_DIR='tests/corpus' python3 tools/check-bigint-subquadratic.py
 
 check-planted-exact: $(OBJ_DIR)/tests/test_basic.o $(HASH_PROBE) $(LIBOBJECTS) ## Fail unless each planted defect in sqrt, the rounding and the exponent functions fails testBasic or the corpus hash
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_basic.o' PLANT_PROBE_CFLAGS='$(CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX_INCLUDE='$(INCLUDE) -Itests' \
@@ -913,7 +916,7 @@ check-planted-exact: $(OBJ_DIR)/tests/test_basic.o $(HASH_PROBE) $(LIBOBJECTS) #
 	 python3 tools/check-planted-exact.py
 
 check-planted-remainder: $(OBJ_DIR)/tests/test_remainder.o $(LIBOBJECTS) $(HASH_PROBE) ## Require each remainder mutation to fail and its control to pass
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_remainder.o' \
 	 PLANT_PROBE='$(HASH_PROBE)' \
@@ -921,14 +924,14 @@ check-planted-remainder: $(OBJ_DIR)/tests/test_remainder.o $(LIBOBJECTS) $(HASH_
 	 python3 tools/check-planted-remainder.py
 
 check-planted-extrema: $(OBJ_DIR)/tests/test_extrema.o $(LIBOBJECTS) $(HASH_PROBE) ## Require each extrema mutation and supplemental hash corruption to fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_extrema.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-extrema' \
 	 python3 tools/check-planted-extrema.py
 
 check-planted-logbase: $(OBJ_DIR)/tests/test_logbase.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove log-base implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_logbase.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-logbase' \
@@ -941,47 +944,47 @@ oracle-logbase: ## Regenerate committed base-logarithm corpora in the pinned ima
 	@$(ORACLE) logbase --out $(CORPUS_DIR) --seed 20261026 --count 3000
 
 check-planted-exp2: $(OBJ_DIR)/tests/test_exp2.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove exp2 implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_exp2.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-exp2' \
 	 python3 tools/check-planted-exp2.py
 
 check-planted-exp2f: $(OBJ_DIR)/tests/test_exp2f.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove exp2f implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_exp2f.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-exp2f' \
 	 python3 tools/check-planted-exp2f.py
 check-planted-expf: $(OBJ_DIR)/tests/test_expf.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove expf implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_expf.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-expf' \
 	 python3 tools/check-planted-expf.py
 check-planted-logf: $(OBJ_DIR)/tests/test_logf.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove logf implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_logf.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-logf' \
 	 python3 tools/check-planted-logf.py
 
 check-planted-log10f: $(OBJ_DIR)/tests/test_log10f.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove log10f implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_log10f.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-log10f' \
 	 python3 tools/check-planted-log10f.py
 
 check-planted-hypotf: $(OBJ_DIR)/tests/test_hypotf.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove hypotf implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_hypotf.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-hypotf' \
 	 python3 tools/check-planted-hypotf.py
 
 check-planted-atan2f: $(OBJ_DIR)/tests/test_atan2f.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove atan2f implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_atan2f.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-atan2f' \
@@ -1136,7 +1139,7 @@ check-adjacent-oracle: $(APP_DIR)/testAdjacent$(EXE_EXTENSION) $(ADJACENT_PROBE)
 	 else exit $$rc; fi
 
 check-planted-adjacent: $(OBJ_DIR)/tests/test_adjacent.o $(LIBOBJECTS) $(ADJACENT_PROBE)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_adjacent.o' PLANT_RAW_PROBE='$(ADJACENT_PROBE)' PLANT_WORK='$(BUILD_DIR)/planted-adjacent' \
 	 python3 tools/check-planted-adjacent.py
@@ -1163,7 +1166,7 @@ check-floatscale-oracle: $(APP_DIR)/testFloat_scale$(EXE_EXTENSION) $(FLOATSCALE
 	 else exit $$rc; fi
 
 check-planted-floatscale: $(OBJ_DIR)/tests/test_float_scale.o $(LIBOBJECTS) $(FLOATSCALE_PROBE)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_float_scale.o' PLANT_RAW_PROBE='$(FLOATSCALE_PROBE)' PLANT_WORK='$(BUILD_DIR)/planted-floatscale' \
 	 python3 tools/check-planted-floatscale.py
@@ -1190,14 +1193,14 @@ check-intround-oracle: $(APP_DIR)/testIntround$(EXE_EXTENSION)
 	 else exit $$rc; fi
 
 check-planted-intround: $(OBJ_DIR)/tests/test_intround.o $(LIBOBJECTS) $(INTROUND_PROBE)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_intround.o' PLANT_RAW_PROBE='$(INTROUND_PROBE)' PLANT_WORK='$(BUILD_DIR)/planted-intround' \
 	 python3 tools/check-planted-intround.py
 
 .PHONY: check-atanf-oracle oracle-atanf check-planted-atanf
 check-planted-atanf: $(OBJ_DIR)/tests/test_atanf.o $(LIBOBJECTS)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_atanf.o' PLANT_WORK='$(BUILD_DIR)/planted-atanf' \
 	 python3 tools/check-planted-atanf.py
@@ -1243,11 +1246,11 @@ check-atan2f-oracle: $(APP_DIR)/testAtan2f$(EXE_EXTENSION) ## Check committed an
 	 else exit $$rc; fi
 
 check-planted-floattrig: $(OBJ_DIR)/tests/test_floattrig.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove floattrig implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_floattrig.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_CXX_INCLUDE='$(INCLUDE) -Itests' \
-	 PLANT_TRIG_OBJ='$(OBJ_DIR)/elementary/trig.o' \
+	 PLANT_TRIG_OBJ='$(OBJ_DIR)/elementary/trig.o $(OBJ_DIR)/elementary/trig_fused.o' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-floattrig' \
 	 python3 tools/check-planted-floattrig.py
 
@@ -1275,7 +1278,7 @@ check-floattrig-oracle: $(APP_DIR)/testFloattrig$(EXE_EXTENSION) ## Check commit
 	 else exit $$rc; fi
 
 check-planted-floatbasic: $(OBJ_DIR)/tests/test_floatbasic.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove floatbasic implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_floatbasic.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-floatbasic' \
@@ -1303,7 +1306,7 @@ check-floatbasic-oracle: $(APP_DIR)/testFloatbasic$(EXE_EXTENSION) ## Check comm
 	 else exit $$rc; fi
 
 check-planted-cbrt: $(OBJ_DIR)/tests/test_cbrt.o $(LIBOBJECTS) $(HASH_PROBE) ## Prove cbrt implementation, oracle and hash defects fail
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_cbrt.o' PLANT_PROBE='$(HASH_PROBE)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-cbrt' \
@@ -1434,7 +1437,7 @@ else
 endif
 
 check-planted-numbers: $(OBJ_DIR)/tests/test_hypot_n.o $(OBJ_DIR)/tests/test_digits.o $(OBJ_DIR)/tests/test_sum.o $(OBJ_DIR)/tests/test_binary16.o $(LIBOBJECTS) ## Fail unless each planted defect in the digit, sum and binary16 code fails its test and the controls pass
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(DEP_LIBS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ_DIR='$(OBJ_DIR)/tests' PLANT_OBJ_DIR='$(OBJ_DIR)' PLANT_OBJS='$(LIBOBJECTS)' \
 	 PLANT_LD_PATH='$(TEST_LD_PATH)' PLANT_WORK='$(BUILD_DIR)/planted-numbers' \
@@ -1841,7 +1844,7 @@ check-fraction-split: $(FRACTION_SPLIT_PROBE)
 	@python3 tools/check-fraction-split.py $(CORPUS_DIR)
 	@python3 tools/check-split-controls.py $(FRACTION_SPLIT_PROBE) --corpus $(CORPUS_DIR)
 check-planted-fraction-split: $(OBJ_DIR)/tests/test_fraction_split.o $(LIBOBJECTS) $(FRACTION_SPLIT_PROBE)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' PLANT_CXX='$(CXX)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' PLANT_CXX='$(CXX)' \
 	 PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_fraction_split.o' PLANT_WORK='$(BUILD_DIR)/planted-fraction-split' \
 	 python3 tools/check-planted-fraction-split.py
@@ -1879,7 +1882,7 @@ oracle-exponent-value:
 	@$(ORACLE) exponent_value --out $(CORPUS_DIR) --seed 20261027 --count 2000
 .PHONY: check-planted-exponent-value check-exponent-value-oracle
 check-planted-exponent-value: $(OBJ_DIR)/tests/test_exponent_value.o $(LIBOBJECTS) $(EXPONENT_VALUE_PROBE)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_exponent_value.o' PLANT_WORK='$(BUILD_DIR)/planted-exponent-value' \
 	 python3 tools/check-planted-exponent-value.py
@@ -1968,7 +1971,7 @@ check-long-scale-oracle: $(LONG_SCALE_PROBE) $(HASH_PROBE)
 	@longbits=$$($(CC) $(CFLAGS) -dM -E -x c /dev/null | awk '$$2=="__SIZEOF_LONG__"{print $$3*8}'); \
 	 python3 tools/check-long-scale-oracle.py --work $(BUILD_DIR)/longscale-oracle-controls --probe $(LONG_SCALE_PROBE) --numeric-probe $(HASH_PROBE) --long-bits "$$longbits"
 check-planted-long-scale: $(OBJ_DIR)/tests/test_long_scale.o $(LIBOBJECTS) $(LONG_SCALE_PROBE)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_RAW_LDFLAGS='$(TEST_LINK_FLAGS)' PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_long_scale.o' PLANT_WORK='$(BUILD_DIR)/planted-long-scale' \
 	 python3 tools/check-planted-long-scale.py
@@ -2001,7 +2004,7 @@ check-cbrtf-oracle: check-cbrtf $(CBRTF_PROBE) $(APP_DIR)/testCbrtf$(EXE_EXTENSI
 	 elif [ $$rc -eq 3 ]; then echo 'cbrtf oracle: SKIPPED optional pinned generation'; else exit $$rc; fi
 	@python3 tools/check-cbrtf-oracle.py --work $(BUILD_DIR)/cbrtf-oracle-controls --probe $(CBRTF_PROBE)
 check-planted-cbrtf: $(APP_DIR)/$(STATIC_TARGET) $(OBJ_DIR)/tests/test_cbrtf.o $(CBRTF_PROBE)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_RAW_LDFLAGS='$(TEST_LINK_FLAGS)' PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_cbrtf.o' \
 	 PLANT_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' PLANT_WORK='$(BUILD_DIR)/planted-cbrtf' \
@@ -2087,7 +2090,7 @@ check-ieee-remainder: $(IEEE_REMAINDER_PROBE) $(APP_DIR)/testIeee_remainder$(EXE
 	@python3 tools/check-ieee-remainder.py --probe $(IEEE_REMAINDER_PROBE) --corpus $(CORPUS_DIR) --unit $(APP_DIR)/testIeee_remainder$(EXE_EXTENSION) --controls
 	@python3 tools/check-ieee-remainder-numeric.py --probe $(HASH_PROBE) --corpus $(CORPUS_DIR) --controls
 check-planted-ieee-remainder: $(APP_DIR)/$(STATIC_TARGET) $(OBJ_DIR)/tests/test_ieee_remainder.o $(IEEE_REMAINDER_PROBE)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_RAW_LDFLAGS='$(TEST_LINK_FLAGS)' PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_ieee_remainder.o' \
 	 PLANT_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' PLANT_WORK='$(BUILD_DIR)/planted-ieee-remainder' \
@@ -2124,7 +2127,7 @@ $(IEEE_REMAINDER_PORTABLE_PROBE): tools/probe-ieee-remainder.c tests/ieee_remain
 check-ieee-remainder-portable: $(IEEE_REMAINDER_PORTABLE_PROBE) check-planted-ieee-remainder-portable
 	@python3 tools/check-ieee-remainder.py --probe $(IEEE_REMAINDER_PORTABLE_PROBE) --corpus $(CORPUS_DIR)
 check-planted-ieee-remainder-portable: $(APP_DIR)/$(STATIC_TARGET) $(OBJ_DIR)/tests/test_ieee_remainder.o
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE) -DGMATH_IEEE_REMAINDER_PORTABLE_BITS' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE) -DGMATH_IEEE_REMAINDER_PORTABLE_BITS' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' \
 	 PLANT_RAW_LDFLAGS='$(TEST_LINK_FLAGS)' PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_ieee_remainder.o' \
 	 PLANT_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' PLANT_WORK='$(BUILD_DIR)/planted-ieee-remainder-portable' PLANT_EXPECT_PORTABLE='1' \
@@ -2179,7 +2182,7 @@ oracle-nearby:
 	@$(ORACLE) nearby --out $(CORPUS_DIR) --seed 20261028 --count 2000
 .PHONY: check-planted-nearby
 check-planted-nearby: $(OBJ_DIR)/tests/test_nearby.o $(APP_DIR)/$(STATIC_TARGET)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_nearby.o' \
 	 PLANT_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS)' \
 	 PLANT_UNIT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' PLANT_WORK='$(BUILD_DIR)/planted-nearby' \
@@ -2222,7 +2225,7 @@ check-nearby-link: $(NEARBY_PLATFORM_PROBE)
 	@$(NEARBY_LINK_PROBE)
 	@$(NEARBY_PLATFORM_PROBE)
 .PHONY: check-product
-check-product: | $(LIBVER_GEN) prepare-corpora ## Fail unless both ways of making an exact product give the committed corpus hash
+check-product: | $(LIBVER_GEN) prepare-corpora ## Fail unless every way of making an exact product, and the choice of one at load time, gives the committed corpus hash
 	@CC='$(CC)' PRODUCT_CFLAGS='$(CFLAGS) $(INCLUDE)' PRODUCT_WORK='$(BUILD_DIR)/product' tools/check-product.sh
 .PHONY: check-rounding-mode
 check-rounding-mode: | $(LIBVER_GEN) ## Fail unless the rounding mode is read from the processor, and rightly
@@ -2253,7 +2256,7 @@ check-currentint-oracle: check-currentint $(APP_DIR)/testCurrentint$(EXE_EXTENSI
 	 fi
 .PHONY: check-planted-currentint
 check-planted-currentint: $(OBJ_DIR)/tests/test_currentint.o $(APP_DIR)/$(STATIC_TARGET)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_currentint.o' \
 	 PLANT_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS)' \
 	 PLANT_UNIT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' PLANT_WORK='$(BUILD_DIR)/planted-currentint' \
@@ -2345,7 +2348,7 @@ check-positive-difference-oracle: check-positive-difference $(APP_DIR)/testPosit
 	 fi
 .PHONY: check-planted-positive-difference
 check-planted-positive-difference: $(OBJ_DIR)/tests/test_positive_difference.o $(APP_DIR)/$(STATIC_TARGET)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_positive_difference.o' \
 	 PLANT_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS)' \
 	 PLANT_UNIT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' PLANT_WORK='$(BUILD_DIR)/planted-positive-difference' \
@@ -2403,7 +2406,7 @@ check-atan-oracle: check-atan $(APP_DIR)/testAtan$(EXE_EXTENSION) $(HASH_PROBE)
 
 .PHONY: check-planted-atan
 check-planted-atan: $(OBJ_DIR)/tests/test_atan.o $(APP_DIR)/$(STATIC_TARGET)
-	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLANT_CC='$(CC)' PLANT_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLANT_CXX='$(CXX) $(CXXFLAGS)' PLANT_TEST_OBJ='$(OBJ_DIR)/tests/test_atan.o' \
 	 PLANT_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' PLANT_LDFLAGS='$(TEST_LINK_FLAGS)' \
 	 PLANT_UNIT_LDFLAGS='$(TEST_LINK_FLAGS) $(GTEST_FLAGS)' PLANT_WORK='$(BUILD_DIR)/planted-atan' \
@@ -2501,7 +2504,7 @@ prepare-corpora: prepare-long-double-dd-corpus prepare-atan-corpus prepare-grid-
 .PHONY: check-inverse-trig
 check-inverse-trig: $(APP_DIR)/testInverse_trig$(EXE_EXTENSION)
 	@python3 tools/gen-inverse-trig-coefficients.py --check
-	@INVERSE_CC='$(CC)' INVERSE_CXX='$(CXX)' INVERSE_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@INVERSE_CC='$(CC)' INVERSE_CXX='$(CXX)' INVERSE_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 INVERSE_LINK='$(CXXFLAGS) $(TEST_LINK_FLAGS) $(TEST_LDFLAGS) $(DEP_LIBS) $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest)' \
 	 INVERSE_TEST_OBJ='$(OBJ_DIR)/tests/test_inverse_trig.o' INVERSE_HELPER_OBJ='$(TEST_HELPER_OBJ)' \
 	 INVERSE_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
@@ -2520,7 +2523,7 @@ check-inverse-trig-oracle:
 check-log1p-expm1: $(APP_DIR)/testLog1p_expm1$(EXE_EXTENSION)
 	@python3 tools/gen-log1p-expm1-coefficients.py --check
 	@python3 tools/oracle/check_tiny_breakpoints.py
-	@PLUS_CC='$(CC)' PLUS_CXX='$(CXX)' PLUS_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@PLUS_CC='$(CC)' PLUS_CXX='$(CXX)' PLUS_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 PLUS_LINK='$(CXXFLAGS) $(TEST_LINK_FLAGS) $(TEST_LDFLAGS) $(DEP_LIBS) $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest)' \
 	 PLUS_TEST_OBJ='$(OBJ_DIR)/tests/test_log1p_expm1.o' PLUS_HELPER_OBJ='$(TEST_HELPER_OBJ)' \
 	 PLUS_RUNTIME_OBJ='$(OBJ_DIR)/elementary/log1p_expm1.o $(OBJ_DIR)/elementary/exp_log.o' PLUS_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
@@ -2535,7 +2538,7 @@ check-log1p-expm1-oracle:
 .PHONY: check-hyperbolic check-hyperbolic-oracle
 check-hyperbolic: $(APP_DIR)/testHyperbolic$(EXE_EXTENSION) $(APP_DIR)/$(STATIC_TARGET)
 	@python3 tools/gen-hyperbolic-coefficients.py --check
-	@HYP_CC='$(CC)' HYP_CXX='$(CXX)' HYP_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@HYP_CC='$(CC)' HYP_CXX='$(CXX)' HYP_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 HYP_LINK='$(CXXFLAGS) $(TEST_LINK_FLAGS) $(TEST_LDFLAGS) $(DEP_LIBS) $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest)' \
 	 HYP_TEST_OBJ='$(OBJ_DIR)/tests/test_hyperbolic.o' HYP_HELPER_OBJ='$(TEST_HELPER_OBJ)' \
 	 HYP_RUNTIME_OBJ='$(OBJ_DIR)/elementary/hyperbolic.o $(OBJ_DIR)/elementary/exp_log.o' HYP_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
@@ -2550,7 +2553,7 @@ check-hyperbolic-oracle:
 .PHONY: check-inverse-hyperbolic check-inverse-hyperbolic-oracle
 check-inverse-hyperbolic: $(APP_DIR)/testInverse_hyperbolic$(EXE_EXTENSION) $(APP_DIR)/$(STATIC_TARGET)
 	@python3 tools/gen-inverse-hyperbolic-coefficients.py --check
-	@INVH_CC='$(CC)' INVH_CXX='$(CXX)' INVH_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@INVH_CC='$(CC)' INVH_CXX='$(CXX)' INVH_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 INVH_LINK='$(CXXFLAGS) $(TEST_LINK_FLAGS) $(TEST_LDFLAGS) $(DEP_LIBS) $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest)' \
 	 INVH_TEST_OBJ='$(OBJ_DIR)/tests/test_inverse_hyperbolic.o' INVH_HELPER_OBJ='$(TEST_HELPER_OBJ)' \
 	 INVH_RUNTIME_OBJ='$(OBJ_DIR)/elementary/inverse_hyperbolic.o $(OBJ_DIR)/elementary/exp_log.o' INVH_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' LD_LIBRARY_PATH='$(TEST_LD_PATH)' \
@@ -2583,7 +2586,7 @@ check-remaining-numerical: $(REMAINING_PROBE) $(REMAINING_MP_PROBE) $(APP_DIR)/t
 	 --mp-probe '$(REMAINING_MP_PROBE)' --test '$(APP_DIR)/testRemaining$(EXE_EXTENSION)' \
 	 --directory '$(CORPUS_DIR)' --work '$(BUILD_DIR)/remaining-check'
 check-remaining: check-remaining-numerical
-	@REMAINING_CC='$(CC)' REMAINING_CFLAGS='$(LIB_CFLAGS) $(INCLUDE)' \
+	@REMAINING_CC='$(CC)' REMAINING_CFLAGS='$(PLANT_LIB_CFLAGS) $(INCLUDE)' \
 	 REMAINING_LINK='$(DEP_LIBS) $(TEST_LINK_FLAGS)' REMAINING_ARCHIVE='$(APP_DIR)/$(STATIC_TARGET)' \
 	 python3 tools/check-remaining-plants.py --directory '$(CORPUS_DIR)' --work '$(BUILD_DIR)/remaining-plants'
 REMAINING_ORACLE_DIR ?= $(BUILD_DIR)/oracle-remaining

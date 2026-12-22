@@ -52,6 +52,7 @@
 #define gmath_sin test_copy_of_gmath_sin
 #define gmath_cos test_copy_of_gmath_cos
 #define gmath_tan test_copy_of_gmath_tan
+#define GMATH_NO_FUSED_CHOICE 1 /* the functions included here, not the other copy of them */
 #include "../../src/elementary/trig.c"
 #undef gmath_sin
 #undef gmath_cos

@@ -78,6 +78,7 @@
 #define gmath_asinh test_copy_of_gmath_asinh
 #define gmath_acosh test_copy_of_gmath_acosh
 #define gmath_atanh test_copy_of_gmath_atanh
+#define GMATH_NO_FUSED_CHOICE 1 /* the functions included here, not the other copy of them */
 #include "../../src/elementary/exp_log.c"
 #undef gmath_exp
 #undef gmath_expm1
