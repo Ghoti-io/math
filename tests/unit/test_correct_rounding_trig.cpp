@@ -295,7 +295,7 @@ TEST(CorrectRoundingTrig, EveryWordOfTwoOverPiIsRight) {
   }
   EXPECT_EQ(product[top], 2u);
   /* The longest window ends inside the table: DBL_MAX has q = 971. */
-  EXPECT_LE((971 - 2) / 32 + 2 + GMATH_TRIG_WINDOW_MP, GMATH_TWO_OVER_PI_WORDS);
+  EXPECT_LE((971 + 62) / 32 + GMATH_TRIG_WINDOW_MP + 1, GMATH_TWO_OVER_PI_WORDS);
 }
 
 TEST(CorrectRoundingTrig, ThePiConstantsAreRight) {

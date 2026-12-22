@@ -283,9 +283,9 @@ def bound(name, patches, source, want):
 # ----- defects that change results -----
 
 oracle("reduction/skipped", [(C, "#define GMATH_PIO4 0x1.921fb54442d18p-1", "#define GMATH_PIO4 0x1p20")])
-oracle("reduction/no reflection past 1/2", [(C, "*negative = (res[words - 1] & 0x80000000u) != 0;", "*negative = 0;")])
-oracle("reduction/window of 160 bits not 256", [(C, "#define GMATH_TRIG_WINDOW 8", "#define GMATH_TRIG_WINDOW 5")])
-oracle("reduction/pi/2 low word dropped", [(C, "hi * GMATH_PIO2_LO + lo * GMATH_PIO2_HI", "lo * GMATH_PIO2_HI")])
+oracle("reduction/the half quadrant not taken back", [(C, "0x3ff0000000000000ull | f2) - 1.5;", "0x3ff0000000000000ull | f2) - 1.0;")])
+oracle("reduction/only the first 96 bits of the turn kept", [(C, "  uint32_t top = t[6] + 0x20000000u;", "  t[3] = t[2] = 0;\n  uint32_t top = t[6] + 0x20000000u;")])
+oracle("reduction/pi/2 low word dropped", [(C, "d.hi * GMATH_PIO2_LO + lo * GMATH_PIO2_HI", "lo * GMATH_PIO2_HI")])
 oracle("reduction/a word of 2/pi wrong", [(T, "0x06492eeau", "0x06492eebu")])
 oracle("quadrant/sign of the sine and cosine", [(C, "^ (((uint64_t)n & 2) << 62);", "^ (((uint64_t)n & 0) << 62);")])
 oracle("quadrant/sign of the tangent", [(C, "*sign = rs ^ ((uint64_t)odd << 63);", "*sign = rs;")])
@@ -361,14 +361,19 @@ bound("wide/Q6 dropped", [(C, "(c.lo - nd * GMATH_CW2_Q6)", "c.lo")], REDUCE, WO
 bound("wide/step Q2 dropped", [(C, "double s2 = d - nd * GMATH_CW2_Q2;", "double s2 = d;")], REDUCE, WIDE)
 bound("wide/tail e dropped from lo", [(C, "double lo = (a.lo + b.lo) + (c.lo - nd * GMATH_CW2_Q6);", "double lo = 0.0;")], REDUCE, WIDE)
 EXACT = "TheExactReductionMeetsItsBound"
-bound("exact/window one word short", [(C, "#define GMATH_TRIG_WINDOW 8", "#define GMATH_TRIG_WINDOW 7")], REDUCE, EXACT)
-bound("exact/low half of the fraction dropped", [(C, "(hi * GMATH_PIO2_LO + lo * GMATH_PIO2_HI)", "(hi * GMATH_PIO2_LO)")], REDUCE, EXACT)
+TURNS = "TheTurnsAreThoseOfTheWholeProduct"
+bound("exact/window one word short", [(C, "    uint64_t low = m0 * g;", "    g = i == 0 ? 0 : g;\n    uint64_t low = m0 * g;")], REDUCE, EXACT)
+bound("exact/window one bit off", [(C, "- 1075 + 62;", "- 1075 + 63;")], REDUCE, TURNS)
+bound("exact/carry between the words dropped", [(C, "    carry = (low >> 32) + (sum >> 32);", "    carry = low >> 32;")], REDUCE, TURNS)
+bound("exact/third piece of the fraction dropped", [(C, "  double lo = d.lo + d0;", "  double lo = d.lo + 0.0 * d0;")], REDUCE, EXACT)
+bound("exact/half a quadrant not added", [(C, "  uint32_t top = t[6] + 0x20000000u;", "  uint32_t top = t[6];")], REDUCE, EXACT)
+bound("exact/low half of the fraction dropped", [(C, "(d.hi * GMATH_PIO2_LO + lo * GMATH_PIO2_HI)", "(d.hi * GMATH_PIO2_LO + 0.0 * lo)")], REDUCE, EXACT)
 
 # The slow path: series, window, coefficients and constants.
 ADD = "SlowPathMeetsItsBoundByTheAdditionTheorem"
 PI = "SlowPathMeetsItsBoundNextToMultiplesOfPi"
 bound("slow/series six terms short", [(C, "for (unsigned i = 28; i > 0; --i)", "for (unsigned i = 22; i > 0; --i)")], ROUNDING, ADD)
-bound("slow/window five words short", [(C, "#define GMATH_TRIG_WINDOW_MP 14", "#define GMATH_TRIG_WINDOW_MP 9")], ROUNDING, PI)
+bound("slow/window five words short", [(C, "#define GMATH_TRIG_WINDOW_MP 13", "#define GMATH_TRIG_WINDOW_MP 8")], ROUNDING, PI)
 bound("slow/quadrant of a negative argument", [(C, "    n = -n & 3;", "    n = n & 3;")], ROUNDING, ADD)
 bound("slow/quadrant not counted for the cosine", [(C, "int n = gmath_trig_reduce_mp(x, &r) + shift;", "int n = (gmath_trig_reduce_mp(x, &r) & 1) + shift;")], ROUNDING, ADD)
 WORD = "EveryWordOfTwoOverPiIsRight"

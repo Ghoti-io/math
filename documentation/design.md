@@ -61,22 +61,25 @@ multiple is `6381956970095103 * 2^797`, at `2^-60.89`, a fraction `2^-61.54` of 
 enough: the bits of `2/pi` whose products are multiples of 4 are left out, a window
 of the bits below is multiplied by the 53-bit significand in 32-bit limbs with
 64-bit products, and what follows the window changes the product by under
-`2^(86 - 32 words)`. The quotient mod 4 and the fraction, at most 1/2 in magnitude,
-are read off. The fast path takes 8 words, an error of `2^-170` against a fraction
-of at least `2^-61.6`, and multiplies the leading 106 bits by `pi/2` as a pair:
+`2^(55 - 32 words)`. The window starts at the exact bit, not at a word, so that the
+product is `x / 2 pi` less its whole turns, two rows of products are enough, and
+nothing above it is formed. The fast path takes 7 words, an error of `2^-169` against
+a fraction of at least `2^-61.6`. It adds half a quadrant, so that the top two bits
+are the nearest quotient and the fraction less 1/2 has its sign, cuts 156 bits into
+three doubles, each exact, and multiplies them by `pi/2` as a pair:
 
-| Term, relative to `r` | Error |
+| Term, relative to `r`, for the smallest `r` | Error |
 | --- | --- |
-| window | `2^-108` |
-| 106 bits of the fraction | `2^-105` |
-| `pi/2` as a pair, and the product of the low parts, left out | `2^-107`, `2^-106` |
-| four roundings among the low parts | `2^-102.8` |
-| total | below `2^-102` |
+| window, and 156 bits of the fraction | `2^-94.4` |
+| `pi/2` as a pair, the product of the low parts, left out, and the roundings of the low parts | `2^-93` |
+| total | below `2^-92` |
+
+The largest error found is `2^-95`, and `2^-79` is what the fast path needs.
 
 Only integer arithmetic is used up to there: a 128-bit type is not available on
 i686 and an integer to double conversion compiles to an x87 `fild` there, which
-`check-no-x87` refuses, so a 53-bit integer becomes a double through the bit pattern
-of `2^52 + k`.
+`check-no-x87` refuses, so 52 bits become a double as the significand of one between
+1 and 2, or a scaling of it, less its leading 1.
 
 **Fast reduction.** For `pi/4 < |x| < 2^20` the quotient is one multiplication
 (`n = round(x * 2/pi)`, taken through the `2^52 + 2^51` trick) and the remainder is
@@ -128,8 +131,8 @@ the reduction's error; `E = 2^-48 z + 2^-77`. The largest error found against th
 slow path is 0.15 of `E` for `sin` and `cos` and 0.08 for `tan`. The columns are
 selected by arithmetic on the quadrant, not by a branch.
 
-**Slow path.** The same Payne-Hanek product with 14 words of `2/pi`: the window
-leaves out `2^-362`, `2^-300` of the smallest fraction. `2/pi` is a generated table of
+**Slow path.** The same Payne-Hanek product with 13 words of `2/pi`: the window
+leaves out `2^-361`, `2^-299` of the smallest fraction. `2/pi` is a generated table of
 1408 bits, all that the window takes for `DBL_MAX`; the constant `pi/2` has 256
 (`tools/oracle/gen_cr_constants.py`). The remainder is within `2^-253.4` of itself. Then
 the Taylor series of the sine or cosine, 28 terms after the first, with a
@@ -154,8 +157,8 @@ to see.
 
 **Cost.** `|x| <= pi/4`: 7.8 ns (`sin`), 7.6 (`cos`) and 14 (`tan`), against 4.4, 4.8
 and 6.6 for the table-driven kernel this replaced, which was not correctly rounded.
-Up to `2^30`: 15 to 18 ns, and 24 to 26 for `tan`, against 12 to 15 and 15 to 16. Beyond:
-54 to 60 ns and 75, against 68 to 70 and 74. (`make bench`, GCC 14.2, a machine that was
+Up to `2^30`: 15 to 18 ns, and 24 to 26 for `tan`, against 12 to 15 and 15 to 16. Beyond,
+where the eight-word reduction took 60 ns, and 80 for `tan`: 29 and 45. (`make bench`, GCC 14.2, a machine that was
 not idle, the best of three runs; see **Speed**.) The slow path takes about 4
 microseconds, and 11 for `tan`.
 
@@ -2770,11 +2773,11 @@ that was not idle, two runs (three of 30 repeats for `sin`, `cos` and `tan`):
 
 | function | common ranges | worst-case range |
 |---|---|---|
-| `sin`, `cos` | 2.1 to 2.5 up to `pi/4` (8 ns against 3.1 to 3.7), 1.8 to 2.8 to 100, 1.6 to 1.9 from there to `2^20`, 0.8 to 0.9 to `2^30` | 1.1 to 1.3 (above `2^30`, 54 to 60 ns) |
+| `sin`, `cos` | 2.1 to 2.5 up to `pi/4` (8 ns against 3.1 to 3.7), 1.8 to 2.8 to 100, 1.6 to 1.9 from there to `2^20`, 0.8 to 0.9 to `2^30` | 0.6 (above `2^30`, 28 to 31 ns) |
 | `asin`, `acos` | 7 and 4 (34 to 39 ns against 5 and 8) | |
 | `atan` | 4.3 up to 1 (21 ns against 5), 5 from there to 100 | |
 | `atan2` | 1.1 to 1.4 (20 ns against 15 to 18), 0.5 (tiny quotients) | 1.15 (subnormal arguments) |
-| `tan` | 3.5 up to `pi/4` (14 ns against 4), 2.3 to 100, 1.6 to `2^20`, 1.1 to `2^30` | 1.5 (above `2^30`, 75 ns) |
+| `tan` | 3.5 up to `pi/4` (14 ns against 4), 2.3 to 100, 1.6 to `2^20`, 1.1 to `2^30` | 0.8 (above `2^30`, 45 ns) |
 | `exp` | 1.6 to 3.1 (7.3 to 8.7 ns against 2.5 to 4.9) | 1.15 (subnormal results) |
 | `log` | 3.1 to 3.5 (10 ns against 3) | 0.5 (subnormal argument) |
 | `pow` | 2.4 to 3.4 (27 to 31 ns against 9 to 11) | 1.6 (results near overflow and underflow) |

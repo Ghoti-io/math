@@ -88,80 +88,74 @@
 /* ------------------------------------------------------------------------- */
 
 /* The words of 2/pi that the two exact reductions take. */
-#define GMATH_TRIG_WINDOW 8
-#define GMATH_TRIG_WINDOW_MP 14
+#define GMATH_TRIG_WINDOW 7
+#define GMATH_TRIG_WINDOW_MP 13
 
 /*
- * For a finite ax > pi/4, the integer N nearest ax * 2/pi and the magnitude of
- * ax * 2/pi - N, a fraction in [0, 1/2], in `words` words of 32 bits, least
- * significant first.  Returns N mod 4; *negative says whether N was rounded up.
+ * ax / (2 pi) for a finite ax > pi/4, less its whole part: a fraction of a turn, in
+ * `words` words of 32 bits, least significant first.  The top two bits are the
+ * quadrant.
  *
  * ax = m * 2^q with m a 53-bit integer.  ax * (2/pi) = m * 2^q * F, F the
  * binary fraction 0.b1 b2 b3 ...  A bit b_i of F contributes m * 2^(q-i) * b_i,
- * a multiple of 4 once i <= q - 2, so only bits past position 32*j0, with
- * 32*j0 <= q - 2, matter for the quadrant and the fraction.  Take `words` words
- * from there.  Leaving out the rest changes the product by less than
- * 2^(53 + q - 32*(j0 + words)) <= 2^(86 - 32 words).  Shifting m left by
- * sh = q - 32*j0 puts the binary point of the product on a word boundary: the
- * word above the fraction holds N mod 4 in its low two bits.
+ * a multiple of 4 once i <= q - 2, so the product starts at bit q - 1, whose
+ * weight is 2.  With G the integer of the 32 words bits from there, m * G * 2^(2 -
+ * 32 words) is ax * 2/pi mod 4, less what the later bits add: below
+ * 2^(55 - 32 words), for 2^53 times the weight 2^(2 - 32 words) of G's last bit.
+ * Dropping the multiples of 2^(32 words) is dropping multiples of 4.
  *
- * How small the fraction can be: over all the doubles the nearest to a nonzero
- * multiple of pi/2 is 6381956970095103 * 2^797, at a distance of 2^-60.89, and
- * its fraction is 2^-61.54.  tools/oracle/check_closest_multiple.py proves it, by
- * the convergents of 2^q * 2/pi for every q (the method of Kahan).
+ * How near ax * 2/pi can be to a whole number: over all the doubles the nearest to
+ * a nonzero multiple of pi/2 is 6381956970095103 * 2^797, at a distance of
+ * 2^-60.89, and its fraction is 2^-61.54.  tools/oracle/check_closest_multiple.py
+ * proves it, by the convergents of 2^q * 2/pi for every q (the method of Kahan).
  *
  * Integers only: the same arithmetic on every target (no 128-bit type, and no
  * integer to double conversion, which an i686 build would do on the x87 stack).
  */
-static inline int gmath_trig_window(double ax, int words, uint32_t * f, int * negative) {
+static inline void gmath_trig_turns(double ax, int words, uint32_t * turns) {
   uint64_t b = gmath_bits(ax);
-  int e = (int)(b >> 52); /* ax > pi/4 >= 2^-1 so e >= 1022 */
-  uint64_t m = (b & 0xfffffffffffffull) | 0x10000000000000ull;
-  int q = e - 1075;
-  int t = q - 2;
-  int j0 = t >= 0 ? t / 32 : -((-t + 31) / 32); /* floor(t / 32) */
-  int sh = t - 32 * j0 + 2;                     /* 2 .. 33 */
-
-  /* m << sh, as four 32-bit words, least significant first. */
-  int rem = sh & 31;
-  int wsh = sh >> 5;
-  uint64_t t0 = (m & 0xffffffffull) << rem;
-  uint64_t t1 = ((m >> 32) << rem) + (t0 >> 32);
-  uint32_t mm[4] = {0, 0, 0, 0};
-  mm[wsh] = (uint32_t)t0;
-  mm[wsh + 1] = (uint32_t)t1;
-  mm[wsh + 2] = (uint32_t)(t1 >> 32);
-
-  /* The product with the window of 2/pi. */
-  uint32_t res[GMATH_TRIG_WINDOW_MP + 4] = {0};
-  for (int i = 0; i < 4; i++) {
-    uint64_t carry = 0;
-    for (int j = 0; j < words; j++) {
-      uint64_t cur = (uint64_t)res[i + j] + (uint64_t)mm[i] * gmath_two_over_pi[j0 + 2 + words - 1 - j] + carry;
-      res[i + j] = (uint32_t)cur;
-      carry = cur >> 32;
-    }
-    res[i + words] = (uint32_t)carry;
+  uint64_t m0 = (uint32_t)b;
+  uint64_t m1 = ((b >> 32) & 0xfffffu) | 0x100000u; /* 21 bits */
+  /* Bit q - 1 in the table, which has 64 zero bits before b1: q >= -53, so at
+   * least 9, and at most 1033 for the largest double. */
+  int start = (int)(b >> 52) - 1075 + 62;
+  const uint32_t * word = gmath_two_over_pi + (start >> 5) + words;
+  int sh = start & 31;
+  uint64_t before = 0, carry = 0; /* the word of G below this one */
+  for (int i = 0; i < words; i++) {
+    word--;
+    uint64_t g = (uint32_t)((((uint64_t)word[0] << 32) | word[1]) >> (32 - sh));
+    uint64_t low = m0 * g;
+    /* Below 2^53 + 2^34: no carry is lost. */
+    uint64_t sum = m1 * before + (uint32_t)low + carry;
+    turns[i] = (uint32_t)sum;
+    carry = (low >> 32) + (sum >> 32);
+    before = g;
   }
+}
 
-  int n = (int)(res[words] & 3u);
-  *negative = (res[words - 1] & 0x80000000u) != 0;
-  if (*negative) {
-    /* fraction >= 1/2: round up to the next integer and use 1 - fraction. */
-    n = (n + 1) & 3;
-    uint64_t carry = 1;
-    for (int i = 0; i < words; i++) {
-      uint64_t v = (uint64_t)(uint32_t)~res[i] + carry;
-      f[i] = (uint32_t)v;
-      carry = v >> 32;
-    }
+/*
+ * For a finite ax > pi/4, the integer N nearest ax * 2/pi and the magnitude of
+ * ax * 2/pi - N, a fraction in [0, 1/2], in GMATH_TRIG_WINDOW_MP words of 32 bits,
+ * least significant first.  Returns N mod 4; *negative says whether N was rounded
+ * up.
+ */
+static inline int gmath_trig_window(double ax, uint32_t * f, int * negative) {
+  uint32_t turns[GMATH_TRIG_WINDOW_MP];
+  gmath_trig_turns(ax, GMATH_TRIG_WINDOW_MP, turns);
+  int n = (int)(turns[GMATH_TRIG_WINDOW_MP - 1] >> 30);
+  *negative = (int)((turns[GMATH_TRIG_WINDOW_MP - 1] >> 29) & 1u);
+  /* A fraction of 1/2 or more: round up to the next integer, and use 1 - fraction. */
+  uint32_t flip = *negative ? 0xffffffffu : 0u;
+  uint64_t carry = flip & 1u;
+  uint32_t below = 0;
+  for (int i = 0; i < GMATH_TRIG_WINDOW_MP; i++) {
+    uint64_t v = (uint64_t)(((turns[i] << 2) | (below >> 30)) ^ flip) + carry;
+    f[i] = (uint32_t)v;
+    carry = v >> 32;
+    below = turns[i];
   }
-  else {
-    for (int i = 0; i < words; i++) {
-      f[i] = res[i];
-    }
-  }
-  return n;
+  return (n + *negative) & 3;
 }
 
 /* The leading 256 bits of a nonzero fraction of `words` >= 8 words, truncated:
@@ -183,49 +177,46 @@ static inline void gmath_trig_leading(const uint32_t * f, int words, uint32_t * 
   *shift = 32 * (words - 1 - top) + (int)bs;
 }
 
-/* An integer below 2^53 as a double, exactly, with no integer to double
- * conversion: 2^52 + k has the bit pattern 0x4330... | k for k < 2^52. */
-static double small_to_double(uint64_t k) {
-  double dh = gmath_double(0x4330000000000000ull | (k >> 26)) - 0x1p52;
-  double dl = gmath_double(0x4330000000000000ull | (k & 0x3ffffffull)) - 0x1p52;
-  return dh * 0x1p26 + dl;
-}
-
 /*
  * The exact reduction: for a finite ax > pi/4, r = ax - N * pi/2 as rh + rl, for the
  * nearest integer N.  Returns N mod 4.
  *
- * The error, relative to r.  The window leaves out 2^-170 of a fraction of at
- * least 2^-61.6: 2^-108.  hi + lo is its leading 106 bits, truncated: 2^-105.
- * The product by pi/2 as a pair: hi * PIO2_HI is exact, lo * PIO2_LO is dropped
- * (2^-106), the pair is within 2^-107 of pi/2, and the products and sums of the low
- * parts, each below 2^-51, round four times: 2^-102.8.  In all below 2^-102.
+ * Adding 1/2 to ax * 2/pi makes N its whole part, and the fraction less 1/2 is what
+ * is left, with its sign.  That fraction is cut into three pieces of 52 bits, each
+ * the significand of a double whose leading 1 is subtracted again, so all three are
+ * exact, with no leading zeros to look for.  The first, less 1/2, is a multiple of
+ * 2^-52, so it is 0 or no smaller than the second, and the pair of them is exact.
+ *
+ * The error, relative to r, whose fraction is at least 2^-61.6 in magnitude.  The
+ * window leaves out 2^-169 and the pieces 2^-156: 2^-94.4.  hi, the sum of the first
+ * two, loses at most 2^-53 of itself, to lo, and the third piece rounds into lo.  When
+ * the first two cancel, to 2^-52 or less, their sum is exact and lo is the third
+ * piece alone, below 2^-104 and so below 2^-42.4 |hi|.  The product by pi/2 as a
+ * pair: hi * PIO2_HI is exact, lo * PIO2_LO is dropped and the sums and products of
+ * the low parts round, each below 2^-53 of a low part: below 2^-93 in the worst
+ * case.  In all below 2^-92.
  */
 static int reduce(double ax, double * rh, double * rl) {
-  uint32_t f[GMATH_TRIG_WINDOW], g[8];
-  int negative, s;
-  int n = gmath_trig_window(ax, GMATH_TRIG_WINDOW, f, &negative);
-  gmath_trig_leading(f, GMATH_TRIG_WINDOW, g, &s);
-  uint64_t a1 = ((uint64_t)g[7] << 32) | g[6];
-  uint64_t a2 = ((uint64_t)g[5] << 32) | g[4];
-
-  /* fraction = a1 * 2^(-64-s) + a2 * 2^(-128-s): hi takes the top 53 bits of
-   * a1, lo the next 53. */
-  double hi = gmath_double(((uint64_t)(1022 - s) << 52) | ((a1 >> 11) & 0xfffffffffffffull));
-  uint64_t lo_int = ((a1 & 0x7ffull) << 42) | (a2 >> 22);
-  double lo = small_to_double(lo_int) * gmath_double((uint64_t)(1023 - 106 - s) << 52);
-  if (negative) {
-    hi = -hi;
-    lo = -lo;
-  }
+  uint32_t t[GMATH_TRIG_WINDOW];
+  gmath_trig_turns(ax, GMATH_TRIG_WINDOW, t);
+  /* Half a quadrant is an eighth of a turn. */
+  uint32_t top = t[6] + 0x20000000u;
+  uint64_t f2 = ((uint64_t)(top & 0x3fffffffu) << 22) | (t[5] >> 10);
+  uint64_t f1 = ((uint64_t)(t[5] & 0x3ffu) << 42) | ((uint64_t)t[4] << 10) | (t[3] >> 22);
+  uint64_t f0 = ((uint64_t)(t[3] & 0x3fffffu) << 30) | (t[2] >> 2);
+  double d2 = gmath_double(0x3ff0000000000000ull | f2) - 1.5;
+  double d1 = gmath_double(0x3cb0000000000000ull | f1) - 0x1p-52;
+  double d0 = gmath_double(0x3970000000000000ull | f0) - 0x1p-104;
+  gmath_pair d = gmath_fast_two_sum(d2, d1);
+  double lo = d.lo + d0;
 
   /* r = fraction * pi/2. */
-  gmath_pair p = gmath_two_prod(hi, GMATH_PIO2_HI);
-  double low = p.lo + (hi * GMATH_PIO2_LO + lo * GMATH_PIO2_HI);
+  gmath_pair p = gmath_two_prod(d.hi, GMATH_PIO2_HI);
+  double low = p.lo + (d.hi * GMATH_PIO2_LO + lo * GMATH_PIO2_HI);
   gmath_pair r = gmath_fast_two_sum(p.hi, low);
   *rh = r.hi;
   *rl = r.lo;
-  return n;
+  return (int)(top >> 30);
 }
 
 /* The fast reduction takes arguments strictly below this, which bounds the
@@ -536,7 +527,7 @@ static int gmath_trig_reduce_mp(double x, rmp * r) {
   }
   uint32_t f[GMATH_TRIG_WINDOW_MP];
   int negative, shift;
-  int n = gmath_trig_window(ax, GMATH_TRIG_WINDOW_MP, f, &negative);
+  int n = gmath_trig_window(ax, f, &negative);
   rmp fraction = rm_zero();
   gmath_trig_leading(f, GMATH_TRIG_WINDOW_MP, fraction.w, &shift);
   fraction.e = -1 - shift;
