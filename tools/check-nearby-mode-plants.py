@@ -21,13 +21,17 @@ def main():
  if '__SSE__' in macro:key='x86';old='(control >> 13) & 3u';new='(control >> 12) & 3u'
  elif '__i386__' in macro or '__x86_64__' in macro:key='x87';old='(control >> 10) & 3u';new='(control >> 11) & 3u'
  elif '__aarch64__' in macro:key='aarch64';old='(control >> 22) & 3u';new='(control >> 23) & 3u'
+ elif 'GMATH_NEARBY_ARM_NATIVE' in macro:key='arm';old='(control >> 22) & 3u';new='(control >> 23) & 3u'
+ elif 'GMATH_NEARBY_RISCV_NATIVE' in macro:key='riscv';old='(int)code - 1)';new='(int)code)'
  elif '__s390x__' in macro:key='s390';old='code == 1u ? 3 : code == 3u ? 1 : (int)code';new='(int)code'
  elif 'GMATH_NEARBY_PPC_NATIVE' in macro:key='powerpc';old='code == 1u ? 3 : code == 3u ? 1 : (int)code';new='(int)code'
  elif 'GMATH_NEARBY_SPARC_NATIVE' in macro:key='sparc';old='code == 1u ? 3 : code == 3u ? 1 : (int)code';new='(int)code'
  else:raise RuntimeError('unknown native-reader plant configuration')
  # Limit repeated mapping anchors to the actually selected preprocessor branch.
- begin=helper.index('#elif defined(__s390x__)') if key=='s390' else helper.index('#elif defined(GMATH_NEARBY_PPC_NATIVE)') if key=='powerpc' else helper.index('#elif defined(GMATH_NEARBY_SPARC_NATIVE)') if key=='sparc' else 0
- end=helper.index('#elif',begin+6) if key in ['s390','powerpc'] else len(helper)
+ branch={'aarch64':'__aarch64__','s390':'__s390x__','powerpc':'GMATH_NEARBY_PPC_NATIVE','sparc':'GMATH_NEARBY_SPARC_NATIVE',
+         'arm':'GMATH_NEARBY_ARM_NATIVE','riscv':'GMATH_NEARBY_RISCV_NATIVE'}.get(key)
+ begin=helper.index('#elif defined('+branch+')') if branch else 0
+ end=helper.index('#elif',begin+6) if branch else len(helper)
  region=helper[begin:end]
  if region.count(old)!=1:raise RuntimeError('native direction anchor differs '+key)
  for label,text,status in [('control',helper,0),('direction',helper[:begin]+region.replace(old,new,1)+helper[end:],1)]:

@@ -285,8 +285,8 @@ GMATH_API double gmath_rint(double x);
  * reader observes SSE rounding; SPARC trap-type status is not promised.
  * Unsupported rounding-mode query results and
  * full libm errno/long-double semantics are not promised.
- * Ports without a native reader (and GMATH_NEARBY_FENV_QUERY builds) require
- * the platform fenv runtime, which may itself require libm.
+ * The mode is read from the processor, not from the C library; the library does
+ * not compile for a processor whose mode it cannot read.
  * @param x The binary64 argument.
  * @return The rounded integral value, preserving the sign of a zero result.
  */

@@ -20,8 +20,14 @@ All shifts are bounded by the format's significand width. Valid paths use only
 integer arithmetic and bit copies, so they cannot produce floating inexact or
 underflow from tiny arguments. Signaling NaNs explicitly raise invalid.
 
-GNU-compatible native readers cover x86 SSE and x87, AArch64, s390x, PowerPC32/64 and
-SPARC. They read rounding controls rather than modify them. The contract assumes
+GNU-compatible native readers cover x86 SSE and x87, AArch64, 32-bit ARM with a VFP,
+RISC-V with F or Zfinx, s390x, PowerPC32/64 and SPARC. On 32-bit ARM and RISC-V code
+built without a floating-point unit the compiler's own routines do the arithmetic and
+always round to nearest, so the answer there is that constant: ARM's C library accepts
+another mode, and the arithmetic does not follow it. For any other processor or
+compiler the library does not compile; a reader has to be added to
+`src/elementary/nearby_mode.h`. That includes soft-float PowerPC and SPARC, whose mode is
+known only to their C library. The readers read rounding controls rather than modify them. The contract assumes
 coherent, nontrapping standard C environments. On x86 the selected arithmetic
 control is MXCSR when SSE is enabled and the x87 control word otherwise;
 manually desynchronizing x87 and SSE is not a portable current
@@ -30,13 +36,16 @@ the contract. SPARC STFSR/STXFSR may clear FTT trap-type status, which is not a
 standard C exception flag. No preservation of arbitrary trap diagnostics is
 promised.
 
-`GMATH_NEARBY_FENV_QUERY` and ports excluded by the native architecture/FP
-predicates (including PPC/SPARC soft-float) use a real `fegetround`, with errno saved/restored around that query. This configuration may
-require a platform fenv runtime, including libm. It does not silently substitute a
-constant `FLT_ROUNDS`. Native clients are separately linked and executed without
+The library never asks the C library, whose `fegetround` may be in libm. A build with
+`GMATH_NEARBY_FENV_QUERY` does, with errno saved and restored around the query: it exists
+to test the readers and may require libm. `make check-rounding-mode` refuses any other
+use of the floating-point environment in `src/`, compares the reader with `fesetround`
+and with the direction a division rounds in, requires wrong codes to fail, and requires
+an unknown processor not to compile. It has been run under qemu for every reader above
+except RISC-V Zfinx and 32-bit RISC-V, which are compiled only. Native clients are separately linked and executed without
 libm; a separate platform-query client actually calls both APIs with its required
-runtime. The RISC-V native reader is not implemented. Windows runtime validation remains
-unperformed; compatible x86 compiler predicates may select the native reader.
+runtime. On Windows (MinGW, x86-64) the native reader is used, and the unit tests pass
+under wine.
 
 ## Independent checks
 
@@ -486,8 +495,8 @@ in both input formats, at O0 and O2. It tests four directions, all three valid
 x87 precision settings and three incoming flag states, including significand
 boundaries and large integral inputs. Wider binary64-only cases run at 53/64-bit
 precision; the 24-bit profile uses exactly representable inputs so caller
-argument/return conversions do not contaminate its flag checks. A planted fallback
-must fail the bare link with unresolved `fegetround`; an incorrect control-word
+argument/return conversions do not contaminate its flag checks. A header without
+the x87 reader must not compile; an incorrect control-word
 shift must fail numerical checks. The explicit query override is also tested
 with its platform runtime. Existing complete nearby/current-integer raw probes
 run separately with test-only fenv support.

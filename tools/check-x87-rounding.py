@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-only
 # Copyright (C) 2026 Corey Pennycuff
-"""Actual i686 no-SSE link, mode/state and fallback-regression checks.
+"""Actual i686 no-SSE link, mode/state and missing-reader checks.
 
 X87_CC/X87_RUNNER select an installed native or cross toolchain. A missing
 default 32-bit runtime skips explicitly; GMATH_REQUIRE_X87=1 requires execution.
@@ -59,7 +59,7 @@ def main():
   selected=flags+['-O'+opt,'-DGMATH_BUILD','-Isrc/elementary']
   macro=run(cc+selected+['-dM','-E','-include','src/elementary/nearby_mode.h',str(capability)],'O'+opt+'-macros').stdout
   if '#define __i386__ ' not in macro or '#define __SSE__ ' in macro or '#define GMATH_NEARBY_QUERY_NATIVE 1' not in macro:raise RuntimeError('actual no-SSE native backend differs')
-  variants=[('native',helper,[]),('fallback',helper.replace(old,regression,1),['-fno-builtin-fegetround']),
+  variants=[('native',helper,[]),('unread',helper.replace(old,regression,1),[]),
             ('direction',helper.replace('(control >> 10) & 3u','(control >> 11) & 3u',1),[]),
             ('override',helper,['-DGMATH_NEARBY_FENV_QUERY','-fno-builtin-fegetround'])]
   common=[]
@@ -71,12 +71,18 @@ def main():
   native_objects=None
   for kind,text,extra in variants:
    tag='O'+opt+'-'+kind;folder=work/tag;folder.mkdir(exist_ok=True);(folder/'nearby_mode.h').write_text(text);objects=[]
+   if kind=='unread':
+    # Without a reader for x87 the library must not compile, rather than ask the C library.
+    source=folder/'nearby.c';source.write_bytes((Path('src/elementary')/'nearby.c').read_bytes())
+    refused=run(cc+selected+['-c',str(source),'-o',str(folder/'nearby.o')],tag+'-build',None)
+    if not refused.returncode or 'cannot read the rounding mode' not in refused.stderr:raise RuntimeError(tag+' compiled without a reader')
+    continue
    for name in ['nearby.c','current_intround.c']:
     source=folder/name;source.write_bytes((Path('src/elementary')/name).read_bytes());obj=folder/(name+'.o')
     run(cc+selected+extra+['-c',str(source),'-o',str(obj)],tag+'-'+name+'-build');objects.append(str(obj))
    binary=folder/'client';command=cc+selected+['tools/probe-x87-rounding.c']+objects+common+['-o',str(binary)]
    link=run(command,tag+'-bare-link',None)
-   if kind in ['fallback','override']:
+   if kind=='override':
     if not link.returncode or 'fegetround' not in link.stderr:raise RuntimeError(tag+' did not reject at unresolved fegetround link')
     run(command+['-lm'],tag+'-platform-link')
     result=run(runner+[str(binary.resolve())],tag+'-platform-run')
@@ -100,7 +106,7 @@ def main():
     result=run(runner+[str(binary.resolve()),'tests/corpus',width],'O'+opt+'-'+family+'-'+width)
     if result.stdout!=rows[0]+' from tests/corpus\n' or result.stderr:raise RuntimeError('raw hash/state/count/path differs: '+key)
  (work/'complete.json').write_text(json.dumps(dict(returncode=0,optimizations=['O0','O2'],modes=4,precisions=3,incoming_states=3,apis=8,logical_bare_calls=13056,logical_platform_calls=26112,raw_probes=8),indent=2)+'\n')
- print('x87 i686 O0/O2 bare no-libm clients pass all4 modes/3 precisions; fallback fegetround links reject; direction faults detect; query override and8 existing raw probes pass')
+ print('x87 i686 O0/O2 bare no-libm clients pass all4 modes/3 precisions; a missing reader does not compile; direction faults detect; query override and8 existing raw probes pass')
 
 if __name__=='__main__':
  try:main()

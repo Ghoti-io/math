@@ -35,6 +35,16 @@ static inline uint64_t gmath_test_controls(void) {
   uint64_t raw;
   __asm__ volatile("mrs %0, fpcr" : "=r"(raw) : : "memory");
   return raw;
+#elif (defined(__GNUC__) || defined(__clang__)) && defined(__arm__) &&         \
+    defined(__ARM_FP)
+  uint32_t raw;
+  __asm__ volatile("vmrs %0, fpscr" : "=r"(raw) : : "memory");
+  return raw & UINT32_C(0x07c00000);
+#elif (defined(__GNUC__) || defined(__clang__)) && defined(__riscv) &&         \
+    defined(__riscv_flen)
+  unsigned long raw;
+  __asm__ volatile("frrm %0" : "=r"(raw) : : "memory");
+  return raw;
 #elif (defined(__GNUC__) || defined(__clang__)) && defined(__s390x__)
   uint32_t raw;
   __asm__ volatile("efpc %0" : "=d"(raw) : : "memory");
