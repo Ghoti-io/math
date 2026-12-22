@@ -80,7 +80,9 @@ def verify_widened(probe,root):
         wants[family]=('%016x'%h,str(len(expected)))
     with tempfile.TemporaryDirectory(prefix='exponent-wide-') as temp:
         overlay=Path(temp)
-        for source in Path('tests/corpus').glob('*.corpus'):(overlay/source.name).symlink_to(source.resolve())
+        # Everything the probe reads, which is more than the .corpus files; the hash is written below.
+        for source in Path('tests/corpus').iterdir():
+            if source.is_file() and source.name!='trig.hash':(overlay/source.name).symlink_to(source.resolve())
         for family in wants:
             target=overlay/(family+'.corpus');target.unlink();target.symlink_to((root/target.name).resolve())
         golden=[]

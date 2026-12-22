@@ -85,7 +85,9 @@ def verify_numeric(probe,root):
     wants=validate_widened(root)
     with tempfile.TemporaryDirectory(prefix='longscale-overlay-') as t:
         stage=Path(t)
-        for path in Path('tests/corpus').glob('*.corpus'):(stage/path.name).symlink_to(path.resolve())
+        # Everything the probe reads, which is more than the .corpus files; the hash is written below.
+        for path in Path('tests/corpus').iterdir():
+            if path.is_file() and path.name!='trig.hash':(stage/path.name).symlink_to(path.resolve())
         for name in wants:
             target=stage/(name+'.corpus');target.unlink(missing_ok=True);target.symlink_to((root/(name+'.corpus')).resolve())
         r=invoke(probe,stage)
