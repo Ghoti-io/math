@@ -84,6 +84,9 @@ def calibrate():
         metadata={'revision':'0'*40,'object_sha256':'1'*64,'flags_sha256':'2'*64,'compiler_sha256':'3'*64}
         identity=identity_line(metadata,'cbrtf')
         prefix='#!/usr/bin/env python3\nimport os,sys,time\nfrom pathlib import Path\na,b,step,signs,mode=map(int,sys.argv[1:])\ncount=((b-a-1)//step+1)*signs.bit_count()\nIDENTITY='+repr(identity)+'\n'
+        # announce(path): this process's number, complete in the file from the moment it exists,
+        # since the process may be killed at any point.
+        prefix+="def announce(path):\n temporary=path.with_name('writing-'+path.name)\n temporary.write_text(str(os.getpid()))\n temporary.replace(path)\n"
         output="sys.stdout.write(IDENTITY)\nprint('cbrtf.compare %d %d %d %d %d %d'%(a,b,step,signs,mode,count))\n"
         def write(code):binary.write_text(prefix+code);binary.chmod(0o755)
         def one(code,expected_error=None,timeout=2):
@@ -101,16 +104,19 @@ def calibrate():
         one(output+'sys.exit(1)\n','probe/coverage failure')
         print('  ok   cbrtf compatibility exit-status detected',flush=True)
         marker=directory/'timeout-pid'
-        one('Path('+repr(str(marker))+').write_text(str(os.getpid()))\ntime.sleep(30)\n','timed out',timeout=0.1)
-        if marker.exists():
-            try:os.kill(int(marker.read_text()),0)
-            except ProcessLookupError:pass
-            else:raise RuntimeError('timeout child survived')
+        # A busy machine may not have started the child within the first of these.
+        for timeout in (0.1,0.5,2,8):
+            one('announce(Path('+repr(str(marker))+'))\ntime.sleep(30)\n','timed out',timeout=timeout)
+            if marker.exists():break
+        else:raise RuntimeError('timeout child never started')
+        try:os.kill(int(marker.read_text()),0)
+        except ProcessLookupError:pass
+        else:raise RuntimeError('timeout child survived')
         print('  ok   cbrtf compatibility timeout and child cleanup pass',flush=True)
         # Sleeping worker cannot complete naturally until the parent releases it.
         # Failure worker waits for its ready handshake before exiting; no short
         # wall-clock performance threshold is used to infer cancellation.
-        handshake="root=Path("+repr(str(directory))+")\n(root/('late-'+str(mode))).write_text(str(os.getpid()))\nif mode==0:\n (root/'ready-0').touch()\n while not (root/'release').exists():time.sleep(0.01)\n (root/'natural-completion').touch()\nif mode==1:\n while not (root/'ready-0').exists():time.sleep(0.01)\n (root/'failure-ready').touch()\n sys.exit(1)\n"
+        handshake="root=Path("+repr(str(directory))+")\nannounce(root/('late-'+str(mode)))\nif mode==0:\n (root/'ready-0').touch()\n while not (root/'release').exists():time.sleep(0.01)\n (root/'natural-completion').touch()\nif mode==1:\n while not (root/'ready-0').exists():time.sleep(0.01)\n (root/'failure-ready').touch()\n sys.exit(1)\n"
         write(handshake+output)
         try:
             with contextlib.redirect_stdout(io.StringIO()):scan(binary,[(0,100,3,3,mode) for mode in range(4)],2,120,identity)
