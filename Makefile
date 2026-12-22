@@ -495,7 +495,7 @@ print-arch-fp-flags:
 	@echo '$(ARCH_FP_FLAGS)'
 
 check-arch-flags: ## Fail unless the SSE flags follow the compiler's target, not the build machine
-	@CC='$(CC)' MAKE='$(MAKE)' tools/check-arch-flags.sh
+	@CC='$(CC)' EXTRA_CFLAGS='$(EXTRA_CFLAGS)' MAKE='$(MAKE_COMMAND)' tools/check-arch-flags.sh
 
 check-gates: ## Prove each gate fails on its planted violation and passes its control
 	@CC='$(CC)' GATE_PROJECT='$(PROJECT)' GATE_ALLOWED='$(EDGES_ALLOWED)' GATE_LIBM_EXEMPT='$(LIBM_EXEMPT)' tools/check-gates.sh
