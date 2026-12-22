@@ -41,8 +41,8 @@ def main():
  variants['empty']='';variants['provenance']=raw.replace('MPFR 4.2.2','MPFR 4.2.1',1);variants['function']=raw.replace('# function atan64','# function atanf',1)
  replace('seed-negative','seed 20261028','seed -1');replace('seed-overflow','seed 20261028','seed 18446744073709551616');replace('seed-leading-zero','seed 20261028','seed 020261028')
  replace('count-overflow','count 2000','count 18446744073709551616');replace('count-limit','count 2000','count 50001');replace('count-negative','count 2000','count -1')
- replace('entries-zero','entries 28382','entries 0');replace('entries-limit','entries 28382','entries 100001');replace('entries-overflow','entries 28382','entries 18446744073709551616');replace('entries-leading-zero','entries 28382','entries 028382')
- replace('entries-short','entries 28382','entries 28381');replace('entries-long','entries 28382','entries 28383');replace('fresh-token','fresh false','fresh maybe');replace('meta-extra','entries 28382\n','entries 28382 extra\n')
+ replace('entries-zero','entries 28400','entries 0');replace('entries-limit','entries 28400','entries 100001');replace('entries-overflow','entries 28400','entries 18446744073709551616');replace('entries-leading-zero','entries 28400','entries 028400')
+ replace('entries-short','entries 28400','entries 28399');replace('entries-long','entries 28400','entries 28401');replace('fresh-token','fresh false','fresh maybe');replace('meta-extra','entries 28400\n','entries 28400 extra\n')
  variants['nul-header']=raw.replace('# function','\0# function',1);variants['nul-row']=''.join(lines[:4])+lines[4].replace(' ', '\0',1)+''.join(lines[5:]);variants['nul-tail']=raw+'\0\n';variants['crlf']=raw.replace('\n','\r\n');variants['partial-final']=raw[:-1];variants['extra-blank']=raw+'\n'
  variants['duplicate']=''.join(lines[:5])+lines[4]+''.join(lines[5:]);variants['unordered']=''.join(lines[:4])+lines[5]+lines[4]+''.join(lines[6:]);variants['short-hex']=''.join(lines[:4])+lines[4][1:]+''.join(lines[5:]);variants['signed-hex']=''.join(lines[:4])+'-'+lines[4][1:]+''.join(lines[5:]);variants['upper-hex']=''.join(lines[:4])+lines[4].replace('0','A',1)+''.join(lines[5:]);variants['flag']=raw.replace(lines[4],lines[4][:-2]+'8\n',1);variants['overlong-row']=''.join(lines[:4])+'0'*300+'\n'+''.join(lines[5:])
  # Semantic shape rejects and one parse-valid general numerical-cell defect.
@@ -93,7 +93,7 @@ def main():
     if kind=='append':changed=original+'\n'
     elif name=='atan-special.corpus':changed=wrong
     elif name=='atan.corpus':changed=original.replace('3fe921fb54442d18','3fe921fb54442d19',1)
-    else:changed=original.replace('281c70e9008ebb61','0000000000000000',1)
+    else:changed=original.replace('7fcedb9c5aed1145','0000000000000000',1)
     if changed==original:raise RuntimeError('atan SHA semantic anchor missing')
     (directory/name).write_text(changed)
     try:m.check(directory)
@@ -102,11 +102,11 @@ def main():
     else:raise RuntimeError('atan complete SHA fault escaped')
  # Mutate a cached actual positive output under real subprocess execution.
  # This calibrates accounting, not fresh numerical oracle generation.
- faults={'raw':lambda s:s.replace('raw 281c70e9008ebb61','raw 0000000000000000'),
-  'state':lambda s:s.replace('state f2dc44556cd9a171','state 0000000000000000'),
-  'generic':lambda s:s.replace('generic ec6946b8a9e1891b','generic 0000000000000000'),
-  'rows':lambda s:s.replace('rows 28382','rows 28381'),
-  'calls':lambda s:s.replace('calls 464640','calls 464632'),
+ faults={'raw':lambda s:s.replace('raw 7fcedb9c5aed1145','raw 0000000000000000'),
+  'state':lambda s:s.replace('state 39755ba9a26adb55','state 0000000000000000'),
+  'generic':lambda s:s.replace('generic 526cf8658d04e6b3','generic 0000000000000000'),
+  'rows':lambda s:s.replace('rows 28400','rows 28399'),
+  'calls':lambda s:s.replace('calls 465032','calls 465024'),
   'path':lambda s:s.replace('from tests/corpus','from ignored'),
   'seed':lambda s:s.replace('seed 20261028','seed 0'),
   'count':lambda s:s.replace('count 2000','count 0'),
@@ -132,7 +132,7 @@ def main():
   run(['sh','tools/check-corpus-hash.sh',str(file.resolve()),str(root),'tests/corpus/trig.hash'],'numeric-'+fault,1)
  # Actual accuracy deletion lets the same parse-valid bad target pass the C
  # value layer. A later outer maximum/SHA check must not masquerade as this.
- header=Path('tests/atan_corpus.h').read_text();anchor='status=!(bound<=0.60);'
+ header=Path('tests/atan_corpus.h').read_text();anchor='status=!(got==target);'
  if header.count(anchor)!=1:raise RuntimeError('atan accuracy mutation anchor absent')
  wrong_header=work/'no-accuracy.h';wrong_header.write_text(header.replace(anchor,'status=0;',1));source=work/'no-accuracy.c';source.write_text(Path('tools/probe-atan.c').read_text().replace('../tests/atan_corpus.h',str(wrong_header.resolve()),1));binary=work/'no-accuracy'
  run(shlex.split(e['CONTROL_CC'])+shlex.split(e['CONTROL_CFLAGS'])+['-Itests',str(source),e['CONTROL_ARCHIVE']]+shlex.split(e['CONTROL_LDFLAGS'])+['-lm','-o',str(binary)],'disabled-accuracy-build')
@@ -170,7 +170,7 @@ def main():
    if old is not None:os.environ['GMATH_ATANF_CORPUS_DIR']=old
   args.unit=None
   fresh_output,_=m.probe(a.probe,directory,fresh_data,fresh_rows,fresh_generic,m.SEED,m.COUNT,True,False)
-  fake_probe=work/'fresh-wrong-generic';fake_probe.write_text('#!'+sys.executable+'\nimport sys\nsys.stdout.write('+repr(fresh_output.replace('generic ec6946b8a9e1891b','generic 0000000000000000'))+')\n');fake_probe.chmod(0o700);args.probe=fake_probe
+  fake_probe=work/'fresh-wrong-generic';fake_probe.write_text('#!'+sys.executable+'\nimport sys\nsys.stdout.write('+repr(fresh_output.replace('generic 526cf8658d04e6b3','generic 0000000000000000'))+')\n');fake_probe.chmod(0o700);args.probe=fake_probe
   try:m.fresh_controls(args,fresh_data,fresh_rows,fresh_generic)
   except RuntimeError as error:
    if 'complete numeric overlay differs' not in str(error):raise

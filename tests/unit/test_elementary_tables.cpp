@@ -33,6 +33,9 @@
 #undef gmath_logf
 #undef gmath_log10f
 #undef gmath_log2f
+#undef gmath_asin
+#undef gmath_acos
+#undef gmath_atan
 #undef gmath_atan2
 #undef gmath_atanf
 #undef gmath_atan2f
@@ -45,6 +48,9 @@
 #define gmath_logf test_copy_of_gmath_logf
 #define gmath_log10f test_copy_of_gmath_log10f
 #define gmath_log2f test_copy_of_gmath_log2f
+#define gmath_asin test_copy_of_gmath_asin
+#define gmath_acos test_copy_of_gmath_acos
+#define gmath_atan test_copy_of_gmath_atan
 #define gmath_atan2 test_copy_of_gmath_atan2
 #define gmath_atanf test_copy_of_gmath_atanf
 #define gmath_atan2f test_copy_of_gmath_atan2f
@@ -298,41 +304,25 @@ TEST(ElementaryTables, Atan2RowsAreTheTaylorSeriesOfArctangent) {
     DD d = Sub(at, DD{g[0], 0.0});
     EXPECT_LT(std::fabs((d.hi + d.lo) - g[1]), kTol) << "row " << j << ": atan F lo";
     if (j < 8) {
-      continue;  // never read: the direct path takes q < 1/8
+      continue;  // the binary32 functions, which use the series, do not read these rows
     }
+    double u = f.hi * f.hi, v = 1.0 / (1.0 + u);
+    EXPECT_NEAR(g[2], v, 0x1p-50) << "row " << j;
+    EXPECT_NEAR(g[3], -f.hi * v * v, 0x1p-50) << "row " << j;
+    EXPECT_NEAR(g[4], (3.0 * u - 1.0) * v * v * v / 3.0, 0x1p-50) << "row " << j;
+    EXPECT_NEAR(g[5], f.hi * (1.0 - u) * v * v * v * v, 0x1p-50) << "row " << j;
     // The series at F against the arctangent at F + beta, beta up to 2^-7 each way.
     double worst = 0.0;
     for (int i = -8; i <= 8; i++) {
       double beta = i * 0x1p-7 / 8.0 * 1.01;
       DD x = Add(f, DD{beta, 0.0});
       DD want = AtanSeries(x);
-      double e1 = (g[2] + g[3] * beta) + (g[4] + g[5] * beta) * (beta * beta);
-      double e2 = (g[6] + g[7] * beta) + (g[8] + g[9] * beta) * (beta * beta);
-      double b2 = beta * beta;
-      double c = g[1] + beta * (e1 + e2 * (b2 * b2));
+      double c = g[1] + beta * ((g[2] + g[3] * beta) + (g[4] + g[5] * beta) * (beta * beta));
       DD diff = Sub(Add(DD{g[0], 0.0}, DD{c, 0.0}), want);
       worst = std::fmax(worst, std::fabs((diff.hi + diff.lo) / want.hi));
     }
-    EXPECT_LT(worst, 0x1p-56) << "row " << j << ": the Taylor series at F against atan(F + beta)";
+    EXPECT_LT(worst, 0x1p-34) << "row " << j << ": the Taylor series at F against atan(F + beta)";
   }
-}
-
-TEST(ElementaryTables, Atan2DirectPolynomialOverItsRange) {
-  const double* p = gmath_atan2_poly;
-  double worst = 0.0;
-  for (int i = 1; i <= 2000; i++) {
-    double q = 0.125 * i / 2000.0;
-    double w = q * q;
-    double w2 = w * w;
-    double e1 = (p[0] + p[1] * w) + (p[2] + p[3] * w) * w2;
-    double e2 = (p[4] + p[5] * w) + p[6] * w2;
-    double poly = e1 + e2 * (w2 * w2);
-    DD want = AtanSeries(DD{q, 0.0});
-    DD got = Add(DD{q, 0.0}, DD{(q * w) * poly, 0.0});
-    worst = std::fmax(worst, RelDiff(got, want));
-  }
-  std::printf("  atan polynomial: worst relative error 2^%.1f\n", std::log2(worst));
-  EXPECT_LT(worst, 0x1p-59);
 }
 
 TEST(ElementaryTables, HypotReciprocalSquareRootStart) {

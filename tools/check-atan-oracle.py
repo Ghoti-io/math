@@ -60,7 +60,7 @@ def main():
                ('tiny-error','power(-154)/3 < power(-150)','power(-140)/3 < power(-150)','atan tiny signed-error cell'),
                ('large','low-power(-54)','low-power(-2)','atan large nearest cell'),
                ('center','center=fraction(PIO2);','center=fraction(PIO2+1);','atan large nearest cell'),
-               ('index','8<=index<=64','8<=index<=63','atan unary index endpoints')]
+               ('index','0<=index<=64','0<=index<=63','atan unary index endpoints')]
   normal=engine(['python','tools/oracle/check_atan_budget.py'],'certificate-positive')
   if normal.returncode or 'PASS:' not in normal.stdout:raise RuntimeError('atan normal guard certificate failed')
   for label,old,new,diagnostic in cert_faults:
@@ -69,7 +69,7 @@ def main():
     file=Path(t)/'fault.py';text=certificate.replace(old,new,1).replace('ROOT=Path(__file__).resolve().parents[2]','ROOT=Path('+repr(str(Path.cwd()))+')',1);staged_script(text,file)
     r=engine(['python',str(file.resolve())],'certificate-'+label)
     if r.returncode!=1 or diagnostic not in r.stderr or 'PASS:' in r.stdout:raise RuntimeError('atan mathematical certificate fault escaped '+label)
-  for label,flag,path,old,new in [('source','--source','src/elementary/atan.c','0x4350000000000000','0x4330000000000000'),('table','--table','src/elementary/atan2_table.h','54442d18','54442d19'),('helper','--helper','src/elementary/elem_common.h','gmath_underflow','gmath_underflow_changed')]:
+  for label,flag,path,old,new in [('source','--source','src/elementary/atan2.c','GMATH_ARC_LARGE 0x1p54','GMATH_ARC_LARGE 0x1p52'),('table','--table','src/elementary/atan2_table.h','54442d18','54442d19'),('helper','--helper','src/elementary/elem_common.h','gmath_underflow','gmath_underflow_changed')]:
    text=Path(path).read_text()
    if old not in text:raise RuntimeError('atan applicability fault anchor absent')
    with tempfile.TemporaryDirectory(prefix='atan-applicability-',dir=a.work) as t:

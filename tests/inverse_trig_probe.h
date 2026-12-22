@@ -116,7 +116,7 @@ static int inverse_trig_probe(const char *directory,int state,int print_hashes) 
       if(fetestexcept(FE_ALL_EXCEPT)!=it_flags(flags[cosine])||errno!=733||
           fegetround()!=FE_TONEAREST||gmath_test_controls()!=controls)goto finish;
       if(it_accuracy(got,target[cosine],width,low[cosine],high[cosine],&maximum[index])||
-          (it_strict(x,width,cosine)&&got!=target[cosine]))goto finish;
+          ((width==64||it_strict(x,width,cosine))&&got!=target[cosine]))goto finish;
       hashes[index]=it_hash(hashes[index],width==64?got:it_bits(it_value(got,32)));++counts[index];
       if(state&&(it_selected(x,width,(unsigned)rows)||it_strict(x,width,cosine))) {
         const int modes[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};

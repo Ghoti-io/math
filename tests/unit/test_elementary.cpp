@@ -48,23 +48,23 @@ namespace {
 // rounded twice (once to 53 bits and once by the scaling):
 //
 //                                   atan2    exp      log      pow      hypot
-//   committed corpus                0.5345   0.5000   0.5000   0.5000   0.5000
-//     subnormal results             0.46     0.50     -        0.50     0.50
+//   committed corpus                0.5000   0.5000   0.5000   0.5000   0.5000
+//     subnormal results             0.50     0.50     -        0.50     0.50
 //   twelve `oracle.py fresh` samples (8,400 .. 10,500 entries each)
-//                                   0.5545   0.5000   0.5000   0.5000   0.5000
-//     subnormal results             0.47     0.50     -        0.50     0.50
+//                                   0.5000   0.5000   0.5000   0.5000   0.5000
+//     subnormal results             0.50     0.50     -        0.50     0.50
 //   150,000 random arguments in each of 4 to 6 distributions per function (seeds 1, 2, 77)
-//                                   0.5532   0.5000   0.5000   0.5000   0.5000
+//                                   0.5000   0.5000   0.5000   0.5000   0.5000
 //     subnormal results             -        0.50     -        0.50     0.75
 //
 // kTight is held on the committed corpus, 0.01 above its measured worst case; a sample drawn today may
 // hold a new worst case a little above the old ones, so it is held to tight_fresh, 0.01 above the worst
-// of all the samples.  The subnormal results are held to 0.76, the 0.75 that two roundings allow; atan2
-// and log round once there.  All of these are far below the contract.
+// of all the samples.  The subnormal results are held to 0.76, the 0.75 that two roundings allow; the
+// others round once there.  All of these are far below the contract.
 constexpr double kContract = 1.0;
 
 // tight, tight_fresh, sub: see the table above.
-#define BOUNDS_ATAN2 {0.545, 0.565, 0.51}
+#define BOUNDS_ATAN2 {0.5, 0.5, 0.5}
 #define BOUNDS_EXP {0.5, 0.5, 0.5}
 #define BOUNDS_LOG {0.5, 0.5, 0.5}
 #define BOUNDS_POW {0.5, 0.5, 0.5}

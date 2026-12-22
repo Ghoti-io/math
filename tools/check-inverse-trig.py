@@ -93,28 +93,37 @@ def main():
         try:validate(directory)
         except ValueError:pass
         else:raise RuntimeError('residual digest mutation escaped')
-    source=Path('src/elementary/inverse_trig.c').read_text()
+    # The binary32 functions are in inverse_trig.c, the binary64 ones in atan2.c.
     mutations={
       'inexact-force':('volatile double ignored=one+tiny;','volatile double ignored=one+tiny*0.0;'),
       'half-angle-scale':('(1.0-a)*0.5','(1.0-a)*0.25'),
-      'root-residual-sign':('(z-square.hi)-square.lo','(square.hi-z)+square.lo'),
+      'reflection-sign':('inverse_scale(result, negative ? 1.0 : -1.0)','inverse_scale(result, negative ? -1.0 : 1.0)'),
       'series-coefficient':('inverse_asin_coeff[n]','inverse_asin_coeff[n ? n : 1]'),
       'asin-sign':('negative ? inverse_scale(result,-1.0) : result','negative ? result : result'),
       'tiny-underflow':('(void)gmath_underflow(0)','inverse_inexact()'),
-      'signaling-invalid':('if (!(a&UINT64_C(0x0008000000000000))) (void)gmath_invalid();','if (0) (void)gmath_invalid();'),
       'float-signaling-invalid':('if (!(a&UINT32_C(0x00400000))) (void)gmath_invalid();','if (0) (void)gmath_invalid();'),
-      'acos-exact-zero':('if (cosine && word==UINT64_C(0x3ff0000000000000)) return 0.0;','if (cosine && word==UINT64_C(0x3ff0000000000000)) return 1.0;'),
+      'float-acos-exact-zero':('if (cosine && word==UINT32_C(0x3f800000)) return 0.0f;','if (cosine && word==UINT32_C(0x3f800000)) return 1.0f;'),
+    }
+    double_mutations={
+      'signaling-invalid':('  if (ab > GMATH_INF_BITS) {\n    return gmath_nan_of(x);\n  }\n  if (ab > gmath_bits(1.0)) {','  if (ab > GMATH_INF_BITS) {\n    return gmath_double(GMATH_QNAN_BITS);\n  }\n  if (ab > gmath_bits(1.0)) {'),
+      'domain-invalid':('  if (ab > gmath_bits(1.0)) {\n    return gmath_invalid();','  if (ab > gmath_bits(1.0)) {\n    return gmath_double(GMATH_QNAN_BITS);'),
+      'acos-exact-zero':('gmath_arc_constant(GMATH_PI_HI, 0) : 0.0;','gmath_arc_constant(GMATH_PI_HI, 0) : gmath_arc_constant(0.0, 0);'),
+      'asin-endpoint-sign':('return gmath_arc_constant(GMATH_PIO2_HI, sign);','return gmath_arc_constant(GMATH_PIO2_HI, 0);'),
+      'acos-tiny-constant':('return cosine ? gmath_arc_constant(GMATH_PIO2_HI, 0)','return cosine ? gmath_arc_constant(GMATH_PI_HI, 0)'),
+      'constant-exact':('(void)gmath_cr_tiny(1.0); /* inexact */','(void)0;'),
     }
     cc=shlex.split(os.environ['INVERSE_CC']);cxx=shlex.split(os.environ['INVERSE_CXX'])
     cflags=shlex.split(os.environ['INVERSE_CFLAGS']);link=shlex.split(os.environ['INVERSE_LINK'])
     objects=shlex.split(os.environ['INVERSE_TEST_OBJ'])+shlex.split(os.environ.get('INVERSE_HELPER_OBJ',''))
     with tempfile.TemporaryDirectory(prefix='source-',dir=a.work) as temp:
-        directory=Path(temp);path=directory/'inverse_trig.c';obj=directory/'inverse_trig.o';exe=directory/'test'
-        for name,(before,after) in mutations.items():
+        directory=Path(temp);path=directory/'planted.c';obj=directory/'planted.o';exe=directory/'test'
+        faults=[('inverse_trig.c',name,pair) for name,pair in mutations.items()]+[('atan2.c',name,pair) for name,pair in double_mutations.items()]
+        for filename,name,(before,after) in faults:
+            source=(Path('src/elementary')/filename).read_text()
             if before not in source:raise RuntimeError('source defect anchor missing: '+name)
             path.write_text(source.replace(before,after))
             if run(cc+cflags+['-Isrc/elementary','-c',str(path),'-o',str(obj)],a.work/(name+'-compile.log')):raise RuntimeError('defect compile failed: '+name)
             if run(cxx+objects+[str(obj),os.environ['INVERSE_ARCHIVE']]+link+['-o',str(exe)],a.work/(name+'-link.log')):raise RuntimeError('defect link failed: '+name)
             require_defect([str(exe)],a.work/(name+'.log'),env)
-    print('inverse-trig: positive, 6 loader/target/state, 2 oversized, 2 interval, 7 integrity/population and %d source defects passed'%len(mutations))
+    print('inverse-trig: positive, 6 loader/target/state, 2 oversized, 2 interval, 7 integrity/population and %d source defects passed'%len(faults))
 if __name__=='__main__':main()

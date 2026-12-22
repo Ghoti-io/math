@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-only
 # Copyright (C) 2026 Corey Pennycuff
-"""How close log1p x and expm1 x, |x| <= 2^-51, sin x, |x| <= 2^-24, and cos x and
-tan x, |x| <= 2^-25, come to the midpoint of two doubles.
+"""How close log1p x and expm1 x, |x| <= 2^-51, sin x and asin x, |x| <= 2^-24, and
+cos x, tan x and atan x, |x| <= 2^-25, come to the midpoint of two doubles.
 
 The published worst cases cover these functions above those bounds.  Below, the value
 is x (or, for cos, 1) plus a small term, and only a few midpoints are in reach: this
 finds the closest approach by exact rational arithmetic.
 
 For x = f 2^E, 1 <= f < 2, the distance from x (or 1) to the value is c x^n (1 + O(x)),
-with c x^n = x^2/2 for log1p, expm1 and cos, x^3/6 for sin and x^3/3 for tan.  The
+with c x^n = x^2/2 for log1p, expm1 and cos, x^3/6 for sin and asin, and
+x^3/3 for tan and atan.  The
 midpoints lie at multiples of 2^(E-54) from x (the odd half units, and the quarter
 unit below a power of two), and for cos at multiples of 2^-54 from 1.  The value
 passes the multiple j at f^n = j 2^(E-54-nE) / c (j 2^(-54-nE) / c for cos), and between
 two such f the distance to every multiple changes monotonically with f, so the
 closest arguments are the doubles next to a crossing or to an end of the binade.
 The higher terms move a crossing by less than x/2 of itself (x^2 for the
-trigonometric functions), which is under two units of f.
+trigonometric functions and their inverses), which is under two units of f.
 
 Where the script starts no search is needed below: x (or 1) is the result
-(gmath_cr_tiny in cr_driver.h, for |x| < 2^-54 and, in trig.c, |x| < 2^-27).
+(gmath_cr_tiny in cr_driver.h, for |x| < 2^-54, in trig.c |x| < 2^-27 and in atan2.c
+|x| < 2^-30).
 
     python3 tools/oracle/check_tiny_breakpoints.py
 """
@@ -36,6 +38,8 @@ FUNCTIONS = {  # the value for low <= |x| <= top is no closer than limit, relati
     'sin': Function(3, Fraction(1, 6), False, -24, -27, 108),
     'cos': Function(2, Fraction(1, 2), True, -25, -27, 108),
     'tan': Function(3, Fraction(1, 3), False, -25, -27, 108),
+    'asin': Function(3, Fraction(1, 6), False, -24, -30, 108),
+    'atan': Function(3, Fraction(1, 3), False, -25, -30, 108),
 }
 
 
@@ -43,6 +47,13 @@ def value(name, x):
     """The function to about 2^-450 of itself, from its Taylor series."""
     if name == 'tan':
         return value('sin', x) / value('cos', x)
+    if name in ('asin', 'atan'):
+        total, power, c = Fraction(0), x, Fraction(1)
+        for n in range(1, 22, 2):
+            total += power * (c if name == 'asin' else Fraction((-1) ** (n // 2))) / n
+            c *= Fraction(n, n + 1)
+            power *= x * x
+        return total
     total, power, factorial = Fraction(name == 'cos'), Fraction(1), 1
     for n in range(1, 22):
         power *= x
@@ -113,7 +124,7 @@ def main():
     if failed:
         sys.exit(1)
     print('check_tiny_breakpoints: a relative accuracy of 2^-109 decides every one of log1p and expm1, '
-          'and 2^-108 of sin, cos and tan')
+          'and 2^-108 of sin, cos, tan, asin and atan')
 
 
 if __name__ == '__main__':

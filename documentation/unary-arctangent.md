@@ -4,13 +4,13 @@
 references, explicit caller-state checks and compact container-free test data.
 The accuracy and platform limits below are part of its contract.
 
-`gmath_atan(x)` uses the existing own-project binary64 `gmath_atan2(x,1)` only
-for `2^-30 <= |x| < 2^54`. The unary change leaves the existing binary kernel, table and arithmetic
-helpers unchanged. A separate x87 reader correction supports no-SSE mode
-queries without libm; production library links remain free of libm. General nearest accuracy inherits the old kernel's one-ULP contract;
-its roughly 0.55-ULP error budget is measured, not a complete mathematical
-proof of its fitted polynomial and floating evaluation. No new global bound,
-general correct rounding or directed numerical accuracy is claimed.
+`gmath_atan` is correctly rounded under round to nearest: the double nearest to
+the exact value, ties to even, with the same bits on every target. For
+`2 < |x| < 2.25 * 10^12` one step of that is not proven.
+[design.md](design.md), "asin, acos, atan and atan2: correctly rounded", has the method,
+the error bounds and what they rest on. Between the two guards below, the angle
+of the point `(1, |x|)` is computed by the kernel that `atan2` uses, in
+`src/elementary/atan2.c`. Directed numerical accuracy is not claimed.
 
 The principal range and signed-zero/infinity definitions come from
 [WG14 N1570](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf),
@@ -33,15 +33,21 @@ For `|x| >= 2^54`, `0 < pi/2-atan(|x|) < 2^-54`. The existing nearest pi/2 high
 constant lies below pi/2 by about `6.123e-17`, greater than `2^-54`, and its
 upper midpoint lies above true pi/2. The entire tail is thus in that nearest
 constant's cell. Return nearest signed pi/2 and require IX, including infinity.
-This avoids the old general binary kernel's potentially tiny reciprocal for
-huge inputs. Independent directed constant checks certify this cell.
+Independent directed constant checks certify this cell.
 
-On the remaining interval the binary kernel has `v=1` below one and `u=1`
+On the remaining interval the kernel has `v=1` below one and `u=1`
 above one, so its computed quotient cannot exceed one in any mode. The table
 index is consequently within rows 0..64; directed selection changes numerical
 error but does not access another row. Bounded intermediates avoid incidental
-UF/OF. The source-linked guard/index/flag certificate is separate from
-the unproved general fitted-kernel accuracy budget.
+UF/OF. `tools/oracle/check_atan_budget.py` checks these facts against the source.
+
+The references contain 28,400 raw and 28,296 generic rows, among them the published
+hardest arguments, and the tests require every nearest result to equal its reference.
+The generic set is `atan 526cf8658d04e6b3 / 28296`.
+
+**The rest of this file is the record of the first implementation**, which called the
+one-ulp `atan2` kernel of that time. Its counts, hashes, error figures, timings and
+statements on accuracy are those of that implementation, not of the present one.
 
 Four initial literal tests pass 5,632 calls across four modes, 32 requested
 incoming subsets and two errno seeds. Actual incoming flags are captured because

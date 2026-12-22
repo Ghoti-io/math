@@ -556,41 +556,75 @@ GMATH_API float gmath_tanhf(float x);
 /** @} */
 
 /**
- * @brief Principal inverse sine/cosine, within one result ulp in nearest mode.
+ * @brief The inverse sine and cosine of @p x in radians, correctly rounded.
  *
- * Shared positive-series and compensated half-angle evaluation. Numerical
- * accuracy assumes nearest rounding; general correct/directed rounding and
- * complete libm errno semantics are not promised. No rounding controls change.
- * NaNs return canonical positive quiet NaNs, adding invalid only for signaling
- * inputs. Magnitudes above one (including infinities) add invalid only.
- * asin preserves signed zero; acos(+1) is exact +0. Every other valid call
- * adds inexact, with underflow only for subnormal asin outputs. Preserve errno,
- * rounding mode and incoming standard flags under coherent nontrapping controls.
- * asin magnitudes below 2^-30 (Double) / 2^-12 (Float) return input bits in
- * every mode. acos magnitudes below 2^-60 / 2^-28 return nearest pi/2;
- * endpoint angles also use nearest constants in every mode.
- * @param x Input in [-1,1].
- * @return asin in [-pi/2,pi/2], or acos in [0,pi].
+ * The result is the double nearest to the exact value, ties to even, and has the
+ * same bits on every target; subnormal results of the inverse sine included.
+ * That is proven for gmath_asin.  For gmath_acos with x below 0.0001176, the
+ * negative arguments included, one step is not proven: an argument whose value lies
+ * within 2^-240 of itself from the middle between two doubles would give one of those
+ * two, with an error of at most 0.5 + 2^-186 ulp.  None is known, and none is
+ * expected to exist (documentation/design.md).
+ *
+ * asin(+-0) is the same zero and acos(1) is +0, with no flags.  Every other argument
+ * in [-1, 1] raises inexact, and underflow if the result is subnormal.  An argument
+ * above 1 in magnitude, infinities included, gives the NaN described at ::gmath_sin
+ * and raises invalid; a NaN gives that NaN, and raises invalid only if it was
+ * signaling.
+ *
+ * Correct rounding assumes round to nearest.  In the other modes the results are
+ * still accurate but not directed roundings; magnitudes below 2^-30 (asin) and 2^-60
+ * (acos) and the endpoints give the same bits in every mode.  errno, the rounding mode
+ * and flags already raised are preserved.
+ *
+ * @param x Input in [-1, 1].
+ * @return asin in [-pi/2, pi/2], or acos in [0, pi].
  * @{
  */
 GMATH_API double gmath_asin(double x);
 GMATH_API double gmath_acos(double x);
+/** @} */
+
+/**
+ * @brief Binary32 inverse sine/cosine, within one result ulp in nearest mode.
+ *
+ * Positive-series and compensated half-angle evaluation in binary64, narrowed once.
+ * General correct or directed rounding and complete libm errno semantics are not
+ * promised.  NaNs return canonical positive quiet NaNs, adding invalid only for
+ * signaling inputs.  Magnitudes above one (including infinities) add invalid only.
+ * asinf preserves signed zero; acosf(+1) is exact +0.  Every other valid call
+ * adds inexact, with underflow only for subnormal asinf outputs.  Preserve errno,
+ * rounding mode and incoming standard flags under coherent nontrapping controls.
+ * asinf magnitudes below 2^-12 return input bits in every mode.  acosf magnitudes
+ * below 2^-28 return nearest pi/2; endpoint angles also use nearest constants in
+ * every mode.
+ * @param x Input in [-1,1].
+ * @return asinf in [-pi/2,pi/2], or acosf in [0,pi].
+ * @{
+ */
 GMATH_API float gmath_asinf(float x);
 GMATH_API float gmath_acosf(float x);
 /** @} */
 
 /**
- * @brief Binary64 unary arctangent, within one ulp under nearest rounding.
+ * @brief The arctangent of @p x in radians, correctly rounded.
  *
- * General accuracy inherits the existing atan2 kernel's measured contract;
- * no complete global error proof or general correct-rounding claim is made.
- * Signed zeros are exact. Nonzero magnitudes below 2^-30 return input bits
- * in every standard mode; magnitudes at least 2^54 and infinities return
- * nearest signed pi/2. Other numerical accuracy assumes nearest rounding.
- * NaNs canonicalize; invalid is added only for signaling NaNs. Every valid
- * nonzero input requires inexact, plus underflow exactly for subnormal inputs.
- * Preserve errno, mode and incoming standard flags. Full directed/errno libm
- * semantics and long-double behavior are not promised.
+ * The result is the double nearest to the exact value, ties to even, and has the
+ * same bits on every target.  For 2 < |x| < 2.25e12 one step is not proven: an
+ * argument whose value lies within 2^-240 of itself from the middle between two
+ * doubles would give one of those two, with an error of at most 0.5 + 2^-186 ulp.
+ * None is known, and none is expected to exist (documentation/design.md).
+ *
+ * Signed zeros are returned, with no flags.  An infinity gives the double nearest
+ * +-pi/2.  Every nonzero argument raises inexact, and a subnormal one underflow.  A
+ * NaN gives the NaN described at ::gmath_sin, raising invalid only if it was
+ * signaling.
+ *
+ * Correct rounding assumes round to nearest.  In the other modes the results are
+ * still accurate but not directed roundings; magnitudes below 2^-30 and from 2^54 up
+ * give the same bits in every mode.  errno, the rounding mode and flags already
+ * raised are preserved.
+ *
  * @param x The tangent of the angle.
  * @return The principal angle in [-pi/2, pi/2].
  */
@@ -599,7 +633,14 @@ GMATH_API double gmath_atan(double x);
 /**
  * @brief The angle of the point (@p x, @p y), in radians, in (-pi, pi].
  *
- * Within 1 ulp of the true value: measured at most 0.56 ulp.  Follows C99 Annex F.9.1.4: the quadrant is
+ * Correctly rounded: the double nearest to the exact value, ties to even, with the
+ * same bits on every target, subnormal results included.  One step is not proven,
+ * because no search covers a function of two arguments: a pair whose angle lies within
+ * 2^-240 of itself from the middle between two doubles would give one of those two, with
+ * an error of at most 0.5 + 2^-186 ulp.  None is known, and none is expected to exist
+ * (documentation/design.md).  A quotient y/x below 2^-55 is decided exactly.
+ *
+ * Follows C99 Annex F.9.1.4: the quadrant is
  * chosen by the signs of both arguments, including the signs of zeros
  * (`atan2(+-0, -0) == +-pi`, `atan2(+-0, +0) == +-0`), `atan2(+-inf, -inf)` is
  * `+-3pi/4`, `atan2(+-inf, +inf)` is `+-pi/4`, an infinite and a finite

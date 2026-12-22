@@ -100,7 +100,8 @@ static void preflight(int seeded,int added[2],uint64_t hashes[2]) {
         if(g<=UINT64_C(0x7ff0000000000000)||!(g&UINT64_C(0x0008000000000000))) {fail("host NaN class mismatch");}
       } else {
         double maximum=0;
-        if(a64_accuracy(input[i].target,input[i].error,got,&maximum)) {fail("per-input accuracy mismatch");}
+        /* The host's function need not be correctly rounded: the target or a neighbor. */
+        if(host?got-input[i].target+1>2:a64_accuracy(input[i].target,input[i].error,got,&maximum)) {fail("per-input accuracy mismatch");}
       }
       if((flags&incoming)!=incoming) {fail("incoming flags lost");}
       added[host]|=flags&~incoming;

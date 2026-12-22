@@ -18,6 +18,15 @@ PIO2=0x3ff921fb54442d18
 SEED=20261028
 COUNT=2000
 
+# Arguments whose arctangents lie next to the midpoint of two doubles, or next to a
+# double: the hardest of Lefevre and Muller, "Worst cases for correct rounding of the
+# elementary functions in double precision" (2001), table 13 and section 6, the largest
+# argument below the double pi/2 and the one after it, and the closest ones that
+# tools/oracle/check_tiny_breakpoints.py prints.
+HARD=(0x3eae000000000546,0x3f422e8d75e2bc7f,0x3fca933fe176b375,0x3fe7ba49f739829f,
+      0x42806b2e7e1699e9,0x43220538781986c4,0x43349ff16b9c1e3e,0x43349ff16b9c1e3f,
+      0x3e4d12ed0af1a27f,0x3e5f51a62037e957,0x3e5250bfe1b082f5,0x3e4d12ed0af1a280)
+
 def power(e):return Fraction(2)**e
 
 def floor_log2(q):
@@ -102,6 +111,7 @@ def population(seed,count):
     for delta in [-2,-1,0,1,2]:add(center+delta)
  for _,center in inverse_centers():
   for delta in [-1,0,1]:add(center+delta)
+ for word in HARD:add(word)
  for bit in range(51):words.update((INF|(1<<bit),SIGN|INF|(1<<bit)))
  words.update((INF+(1<<51)-1,SIGN|INF+(1<<51)-1))
  words.update(rng.getrandbits(64) for _ in range(count))

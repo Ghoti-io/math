@@ -60,7 +60,7 @@ def table_guard(path):
     for line in text.splitlines():
         if re.match(r'\s*/\*\s*\d+\s*\*/\s*\{',line):
             rows.append([F.from_float(float.fromhex(x)) for x in re.findall(r'-?0x[0-9a-f.]+p[+-]\d+',line)])
-    assert len(rows)==128 and all(len(row)==10 for row in rows)
+    assert len(rows)==128 and all(len(row)==6 for row in rows)
     for j,row in enumerate(rows):
         if j>64: assert row==rows[64];continue
         f=F(j,64);den=1+f*f

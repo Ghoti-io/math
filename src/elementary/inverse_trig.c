@@ -18,7 +18,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** @file Shared inverse sine/cosine series and half-angle reduction.
+/** @file gmath_asinf and gmath_acosf: the inverse sine/cosine series and the
+ * half-angle reduction, evaluated in pairs of doubles. The binary64 functions
+ * are in atan2.c.
  * Independently derived from the binomial series of (1-x*x)^(-1/2),
  * integrated term by term. No other math implementation is used.
  */
@@ -53,7 +55,6 @@ static gmath_pair inverse_scale(gmath_pair a, double scale) {
 /* 33 positive terms, |x|<=1/2. The omitted tail relative to x is
  * <= c_33 * (1/4)^33 / (1-1/4) < 2^-74. Split coefficients and
  * compensated Horner arithmetic retain a reserve below binary64 rounding.
- * This is an approximation, not a claim of all-input correct rounding.
  */
 static gmath_pair inverse_small(double x) {
   gmath_pair square = gmath_two_sqr(x), p = inverse_asin_coeff[32];
@@ -99,31 +100,6 @@ static void inverse_inexact(void) {
   (void)ignored;
 }
 
-static double inverse_double(double x, int cosine) {
-  uint64_t word=gmath_bits(x), a=word&GMATH_ABS_MASK;
-  int negative=(word&GMATH_SIGN_BIT)!=0;
-  if (a>GMATH_INF_BITS) {
-    if (!(a&UINT64_C(0x0008000000000000))) (void)gmath_invalid();
-    return gmath_double(GMATH_QNAN_BITS);
-  }
-  if (a>UINT64_C(0x3ff0000000000000)) return gmath_invalid();
-  if (!cosine && !a) return gmath_double(word);
-  if (cosine && word==UINT64_C(0x3ff0000000000000)) return 0.0;
-  if (!cosine && a<UINT64_C(0x3e10000000000000)) {
-    if (a<UINT64_C(0x0010000000000000)) (void)gmath_underflow(0);
-    else inverse_inexact();
-    return gmath_double(word);
-  }
-  inverse_inexact();
-  if (a==UINT64_C(0x3ff0000000000000)) {
-    return gmath_double(cosine ? UINT64_C(0x400921fb54442d18) :
-        UINT64_C(0x3ff921fb54442d18)|(word&GMATH_SIGN_BIT));
-  }
-  if (cosine && a<UINT64_C(0x3c30000000000000)) return inverse_pio2.hi;
-  gmath_pair result=inverse_angle(gmath_double(a),negative,cosine);
-  return result.hi+result.lo;
-}
-
 static uint32_t inverse_float_bits(float x) {
   uint32_t word; memcpy(&word,&x,sizeof word); return word;
 }
@@ -156,7 +132,5 @@ static float inverse_float(float x, int cosine) {
   return (float)(result.hi+result.lo);
 }
 
-double gmath_asin(double x) { return inverse_double(x,0); }
-double gmath_acos(double x) { return inverse_double(x,1); }
 float gmath_asinf(float x) { return inverse_float(x,0); }
 float gmath_acosf(float x) { return inverse_float(x,1); }

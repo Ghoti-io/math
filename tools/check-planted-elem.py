@@ -10,7 +10,8 @@
 # published by the Free Software Foundation.
 """Show that the atan2/exp/log/pow/hypot checks fail on planted defects (CAP-1).
 
-exp stands for exp and expm1, log for log, log1p, log2 and log10.  explog.c, which
+exp stands for exp and expm1, log for log, log1p, log2 and log10, atan2 for asin, acos,
+atan and atan2.  explog.c, which
 holds gmath_exp2 and the float functions, has checks of its own
 (check-planted-exp2, -expf, -logf and others); here its tables and its polynomial
 are planted.
@@ -26,7 +27,8 @@ what makes a failure mean the defect and not the build.
 Six families:
 
   rounding a defect in a path of the correctly rounded functions, caught by
-           testCorrect_rounding (the planted sources are compiled into it)
+           testCorrect_rounding or, for the inverse trigonometric functions,
+           testCorrect_rounding_inverse (the planted sources are compiled into it)
 
   oracle   a defect that the accuracy check must catch (Elementary.
            CorpusIsWithinOneUlp): a coefficient or table entry wrong by more
@@ -34,11 +36,9 @@ Six families:
            moved
   special  a defect in a branch of the special values or the exceptions, caught
            by the test named (Annex F is tested row by row)
-  hash     a defect too small for the accuracy bounds to see (a coefficient
-           perturbed by one unit in its last place) that the committed corpus
-           hash must still catch, because a different bit on one target is what
-           the cross-target gate exists for.  The corpus holds witnesses for
-           these, found by search (gen_corpus_elem.py, WITNESSES)
+  hash     a defect that changes a few results of the corpus: the committed hash must
+           catch it, because a different bit on one target is what the cross-target
+           gate exists for
   table    a defect in a table that no corpus input can show, caught by
            testElementary_tables, which checks every row against an independent
            series (built here from the planted copy of the sources)
@@ -51,16 +51,15 @@ less than a rounding for all but a vanishing share of inputs is invisible to any
 test that runs the function, however many inputs it has, and is accepted:
 
   - the high-order polynomial coefficients: the exp kernel's c1 .. c3 (weights
-    r^3 .. r^5, r <= 2.7e-3), the arctangent's direct P3 .. P6 and the Taylor
-    coefficients G3 .. G8 of the rows.  One unit in the last place of such a
-    coefficient moves a result by 2^-80 of itself or less, and changes a
-    correctly rounded result for about one argument in 2^27 or fewer.
-    Measured for each of these but G7 and G8: searching 4e7 random arguments per
-    direction, drawn where the coefficient has most weight, found no witness
-    (G3 to G6 only for row 40).  G7 and G8 have weights 2^-49 and 2^-56 before
-    their coefficients and are as invisible as G6.  A coefficient that is wrong by
-    more than that is planted, with the size at which the accuracy check sees
-    it (a few times 2^-57 of the result)
+    r^3 .. r^5, r <= 2.7e-3) by one unit in the last place.  That moves a result by
+    2^-80 of itself or less, and changes a correctly rounded result for about one
+    argument in 2^27 or fewer.  Measured: searching 4e7 random arguments per
+    direction, drawn where the coefficient has most weight, found no witness.  A
+    coefficient that is wrong by more than that is planted, with the size at which
+    the accuracy check sees it (a few times 2^-57 of the result)
+  - the Taylor coefficients G1 .. G4 of the arctangent's rows by one unit in the last
+    place: they serve the binary32 functions only.  testElementary_tables holds them
+    to 2^-50, and tools/oracle/check_atan2f_budget.py to the bit
   - one unit in the last place of the exp kernel's c0: the kernel serves exp2 and
     expf, where such a change moves a result by at most 2^-71 of itself before
     rounding, and no argument of theirs in the corpus shows it.  A c0 wrong by
@@ -68,6 +67,12 @@ test that runs the function, however many inputs it has, and is accepted:
   - in the correctly rounded functions, a defect that leaves a fast path within
     its bound: the result is the same by construction.  Such are the last factor
     of zl/(1 + zh) in gmath_cr_log_pair and the last bits of its coefficients.
+    So is the product tl z in gmath_arc_fast: a quarter of its bound at most.  The
+    low parts of the two sums in its numerator are zero but for one edge, because
+    u.hi - F v.hi is itself a double, and the row below the nearest only shortens
+    the margin: |T| < 2^-6 is still within the bound
+    Without the upper scale limit of atan2 an overflow in the denominator makes the
+    pair a NaN, which the fast test refuses, and the slow path answers: slower only
     So is pow's bound without its term in |y log x|: that term is at most 2^-68.5,
     and what is proven, 2^-67 + 2^-69.6, is below the constant 2^-66 alone
   - the "lo" columns of the tables (exp's 2^(j/128) low parts, log's t_lo, the
@@ -81,14 +86,10 @@ test that runs the function, however many inputs it has, and is accepted:
   - the thresholds that are margins of the design and not boundaries a result
     can tell: pow's early exit for |y| >= 2^64 (the same overflow or underflow
     follows from the general path, without the spurious exception it would
-    raise), atan2's and hypot's scale limits at 2^600 and 2^300 (conservative: a
-    limit twice as far gives the same bits)
+    raise), atan2's and hypot's scale limits at 2^500 and 2^300 (conservative: a
+    limit a little farther gives the same bits)
   - rows 65 to 127 of the arctangent table, which repeat row 64 and are never
-    read, and rows 0 to 7, which the direct path never reads: testElementary_tables
-    checks rows 65 to 127 against row 64 and rows 0 to 7 against the series
-
-Visible only through the corpus hash, by design: one ulp of the coefficients
-that carry a witness (see the hash family below).
+    read: testElementary_tables checks them against row 64
 
 Run by `make check-planted` from the library directory, with the build's
 compile and link flags in the PLANT_* environment variables.
@@ -108,11 +109,14 @@ from pathlib import Path
 SRC = Path("src/elementary")
 CORPUS = Path("tests/corpus")
 ORACLE_TEST = "Elementary.CorpusIsWithinOneUlp"
-SOURCES = ("elem_common.h", "exp_log.c", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "explog.c", "explog_tables.h", "logbase_constants.h", "atan2.c", "atan2_table.h", "hypot.c", "hypot_table.h", "sqrt_impl.h")
+SOURCES = ("elem_common.h", "exp_log.c", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "explog.c", "explog_tables.h", "logbase_constants.h", "atan2.c", "atan2_table.h", "hypot.c", "hypot_table.h", "sqrt_impl.h",
+           "trig.c", "trig_tables.h", "trig_kernel_table.h")
 OBJECTS = ("exp_log", "explog", "atan2", "hypot")
 TABLE_TEST = "tests/unit/test_elementary_tables.cpp"
 ROUNDING_TEST = "tests/unit/test_correct_rounding.cpp"
-INCLUDED = {TABLE_TEST: ("atan2.c", "explog.c", "hypot.c"), ROUNDING_TEST: ("exp_log.c",)}
+INVERSE_TEST = "tests/unit/test_correct_rounding_inverse.cpp"
+INCLUDED = {TABLE_TEST: ("atan2.c", "explog.c", "hypot.c"), ROUNDING_TEST: ("exp_log.c",), INVERSE_TEST: ("atan2.c", "trig.c")}
+PLANTED_OBJECT = {ROUNDING_TEST: "exp_log", INVERSE_TEST: "atan2"}  # the file whose public functions the test also calls
 
 failures = []
 lock = threading.Lock()
@@ -228,30 +232,7 @@ def rel(bits):
 # about delta times the weight of the term (r^(k+2) for exp, ...), and the accuracy bound is 2^-57 or so of the result above the measured
 # worst, so each delta below is several times that.
 EXP_C = [("c0", 0, rel(36)), ("c1", 1, rel(26)), ("c2", 2, rel(18)), ("c3", 3, rel(10))]
-ATAN_P = [("P0", 0, rel(45)), ("P1", 1, rel(39)), ("P2", 2, rel(33)), ("P3", 3, rel(27)), ("P4", 4, rel(21)), ("P5", 5, rel(15)), ("P6", 6, rel(9))]
-ATAN_G = [("G1", 2, rel(44)), ("G2", 3, rel(37)), ("G3", 4, rel(30)), ("G4", 5, rel(23)), ("G5", 6, rel(16)), ("G6", 7, rel(9)), ("G7", 8, rel(2))]
-
-# (name, patches, function, distribution): the coefficients whose change by one
-# unit in the last place the corpus hash must see, with the search that found
-# the witnesses (the function and the input distribution of the search, see
-# gen_corpus_elem.py, WITNESSES).  Built lazily: it reads the generated headers.
-def hash_plants():
-    out = []
-    for label, k in (("P0", 0), ("P1", 1), ("P2", 2)):
-        for how in ("up", "down"):
-            out.append(("atan2 %s %s one ulp" % (label, how), [coef_patch(AT, "gmath_atan2_poly", k, how)], "atan2", 0))
-    return out
-
-
-def row_hash_plants(rows):
-    """G1 and G2 of the given rows of the arctangent table, one ulp each way."""
-    out = []
-    for j in rows:
-        for label, col in (("G1", 2), ("G2", 3)):
-            for how in ("up", "down"):
-                out.append(("atan2 row %d %s %s one ulp" % (j, label, how), [row_patch(AT, AROWS, j, col, how)], "atan2", 1000 + j))
-    return out
-
+ATAN_G = [("G1", 2, rel(44)), ("G2", 3, rel(44)), ("G3", 4, rel(44)), ("G4", 5, rel(44))]
 
 # ---------------------------------------------------------------------------
 
@@ -290,7 +271,7 @@ def main():
 
     DEPENDS = {"exp_log": ("exp_log.c", "explog_tables.h", "logbase_constants.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "elem_common.h"),
                "explog": ("explog.c", "explog_tables.h", "logbase_constants.h", "elem_common.h"),
-               "atan2": ("atan2.c", "atan2_table.h", "elem_common.h"),
+               "atan2": ("atan2.c", "atan2_table.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "sqrt_impl.h", "hypot_table.h", "elem_common.h"),
                "hypot": ("hypot.c", "hypot_table.h", "sqrt_impl.h", "elem_common.h")}
 
     def variant(name, patches):
@@ -319,7 +300,7 @@ def main():
 
     def table_variant(name, patches, test=TABLE_TEST):
         """stage(), then build a test that includes the sources against the planted ones.  The binary
-        of the rounding test also links the library, with the planted exp_log.c in it: the test calls the
+        of a rounding test also links the library, with the planted source in it: the test calls the
         public functions as well as the paths it includes."""
         d = stage(name, patches)
         if d is None:
@@ -333,13 +314,14 @@ def main():
             text = text.replace(inc, '#include "%s"' % (d / f).resolve())
         (d / "test_elementary_tables.cpp").write_text(text)
         library = []
-        if test == ROUNDING_TEST:
-            r = subprocess.run(cc + cflags + ["-c", str(d / "exp_log.c"), "-o", str(d / "exp_log.o")], capture_output=True, text=True)
+        if test in PLANTED_OBJECT:
+            planted = PLANTED_OBJECT[test]
+            r = subprocess.run(cc + cflags + ["-c", str(d / (planted + ".c")), "-o", str(d / (planted + ".o"))], capture_output=True, text=True)
             if r.returncode != 0:
                 fail("%s: the planted library does not compile:\n%s" % (name, r.stderr))
                 return None
-            library = [str(d / "exp_log.o")] + [str(obj_dir / (source.stem + ".o")) for source in sorted(SRC.glob("*.c"))
-                                                if source.stem != "exp_log"]
+            library = [str(d / (planted + ".o"))] + [str(obj_dir / (source.stem + ".o")) for source in sorted(SRC.glob("*.c"))
+                                                if source.stem != planted]
         r = subprocess.run(cxx + cxx_include + ["-c", str(d / "test_elementary_tables.cpp"), "-o", str(d / "test_elementary_tables.o")], capture_output=True, text=True)
         if r.returncode != 0:
             fail("%s: the planted table test does not compile:\n%s" % (name, r.stderr))
@@ -435,16 +417,16 @@ def main():
     expect_table_test_fails = queued(expect_table_test_fails)
 
     @queued
-    def expect_rounding_test_fails(name, patches, *wanted):
-        d = table_variant(name, patches, ROUNDING_TEST)
+    def expect_rounding_test_fails(name, patches, *wanted, test=ROUNDING_TEST):
+        d = table_variant(name, patches, test)
         if d is None:
             return
         r = subprocess.run([str(d / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())
-        failed = sorted(set(re.findall(r"\[\s*FAILED\s*\]\s+(CorrectRounding\.\w+)", r.stdout)))
+        failed = sorted(set(re.findall(r"\[\s*FAILED\s*\]\s+CorrectRounding(?:Inverse)?\.(\w+)", r.stdout)))
         if r.returncode == 0:
-            fail("%s: testCorrect_rounding passed with the defect planted" % name)
-        elif not any("CorrectRounding." + w in failed for w in wanted):
-            fail("%s: testCorrect_rounding failed (%s) but not %s:\n%s" % (name, failed, "/".join(wanted), r.stdout[-1500:]))
+            fail("%s: %s passed with the defect planted" % (name, Path(test).stem))
+        elif not any(w in failed for w in wanted):
+            fail("%s: %s failed (%s) but not %s:\n%s" % (name, Path(test).stem, failed, "/".join(wanted), r.stdout[-1500:]))
         else:
             say("  ok   %-52s caught by %s" % (name, ", ".join(failed)))
 
@@ -483,43 +465,23 @@ def main():
         expect_test_fails("log/row %d t_lo zeroed" % j, [row_patch(ET, LOGROWS, j, 2, "zero")])
 
     # ----- oracle: atan2 -----
-    for label, k, delta in ATAN_P:
-        expect_test_fails("atan2/poly %s off by %g" % (label, delta), [coef_patch(AT, "gmath_atan2_poly", k, "rel", delta)])
-    for j in (8, 40, 56):
-        for label, col, delta in ATAN_G:
-            expect_test_fails("atan2/row %d %s off by %g" % (j, label, delta), [row_patch(AT, AROWS, j, col, "rel", delta)])
     for j in (8, 21, 40, 64):
         expect_test_fails("atan2/row %d atan hi up one ulp" % j, [row_patch(AT, AROWS, j, 0, "up")])
     for j in (21, 40):
         expect_test_fails("atan2/row %d atan lo zeroed" % j, [row_patch(AT, AROWS, j, 1, "zero")])
     expect_test_fails("atan2/pi/2 low part dropped", [define_patch(AT, "GMATH_PIO2_LO", "0x0p+0")])
     expect_test_fails("atan2/pi low part dropped", [define_patch(AT, "GMATH_PI_LO", "0x0p+0")])
-    expect_test_fails("atan2/quotient taken as the result below 2^-20", [define_patch(A, "GMATH_ATAN2_TINY", "0x1p-20")])
     range_test = ("Elementary.Atan2RangeFlagsReflectFinalAngle",)
-    expect_test_fails("atan2/tiny classifier performs an underflowing product", [(A,
-        "if (atan2_ratio_below(swap ? ax : ay, swap ? ay : ax, GMATH_ATAN2_TINY))",
-        "if (u < v * GMATH_ATAN2_TINY)")], wanted=range_test)
     expect_test_fails("atan2/reflected tiny quotient underflows", [(A,
-        "hi = code && atan2_ratio_below(swap ? ax : ay, swap ? ay : ax, 0x1p-60)\n        ? 0.0 : u / v;",
-        "hi = u / v;")], wanted=range_test)
-    expect_test_fails("atan2/direct tiny angle loses genuine underflow", [(A,
-        "hi = code && atan2_ratio_below(swap ? ax : ay, swap ? ay : ax, 0x1p-60)",
-        "hi = atan2_ratio_below(swap ? ax : ay, swap ? ay : ax, 0x1p-60)")], wanted=range_test)
+        "      if (octant != 0) {\n",
+        "      volatile double quotient = u.hi / v.hi;\n      (void)quotient;\n      if (octant != 0) {\n")], wanted=range_test)
     expect_test_fails("atan2/reflected constant silently loses inexact", [(A,
-        "hi = code && atan2_ratio_below(swap ? ax : ay, swap ? ay : ax, 0x1p-60)\n        ? 0.0 : u / v;",
-        "if (code && atan2_ratio_below(swap ? ax : ay, swap ? ay : ax, 0x1p-60))\n      return gmath_double(gmath_bits(bh) | ys);\n    hi = u / v;")], wanted=range_test)
-
-    expect_test_fails("atan2/direct polynomial taken up to 1/4", [define_patch(A, "GMATH_ATAN2_DIRECT", "0.25")])
-    expect_test_fails("atan2/qm cut at 27 bits", [define_patch(A, "GMATH_ATAN2_LOW27", "0x3ffffffull")])
-    expect_test_fails("atan2/high half of v has 29 bits", [define_patch(A, "GMATH_ATAN2_LOW26", "0xffffffull")])
-    expect_test_fails("atan2/scale limit 2^1020", [define_patch(A, "GMATH_ATAN2_SCALE_LIMIT", "0x1p1020")])
-    expect_test_fails("atan2/remainder low part dropped", [(A, "double rem = (u - qm * vh) - qm * vl;", "double rem = (u - qm * vh);")])
-    expect_test_fails("atan2/numerator low part dropped", [(A, "double num = (u - f * vh) - f * vl;", "double num = (u - f * vh);")])
-    expect_test_fails("atan2/ql dropped", [(A, "c = ql + (qa * w) * poly;", "c = 0.0 * ql + (qa * w) * poly;")])
+        "return gmath_arc_constant(reflect_hi[octant], ys);",
+        "return gmath_double(gmath_bits(reflect_hi[octant]) | ys);")], wanted=range_test)
+    expect_test_fails("atan2/significand of a subnormal not normalized", [(A, "  if (ab < 0x0010000000000000ull) {\n    ab = gmath_bits(gmath_double(ab) * 0x1p54);", "  if (ab == 0) {\n    ab = gmath_bits(gmath_double(ab) * 0x1p54);")])
     expect_test_fails("atan2/reflection sign table", [(A, "static const uint64_t reflect_sign[4] = {0, GMATH_SIGN_BIT, GMATH_SIGN_BIT, 0};", "static const uint64_t reflect_sign[4] = {0, GMATH_SIGN_BIT, 0, 0};")])
     expect_test_fails("atan2/reflection constants", [(A, "static const double reflect_hi[4] = {0.0, GMATH_PIO2_HI, GMATH_PI_HI, GMATH_PIO2_HI};", "static const double reflect_hi[4] = {0.0, GMATH_PIO2_HI, GMATH_PI_HI, GMATH_PI_HI};")])
-    expect_test_fails("atan2/octant code ignores the sign of x", [(A, "unsigned code = (unsigned)((xb >> 62) & 2u) | (unsigned)swap;", "unsigned code = (unsigned)swap;")])
-    expect_test_fails("atan2/nearest row by truncation", [(A, "double t = qa * 64.0 + GMATH_ATAN2_MAGIC;", "double t = qa * 64.0 - 0.5 + GMATH_ATAN2_MAGIC;")])
+    expect_test_fails("atan2/octant ignores the sign of x", [(A, "unsigned octant = (unsigned)((xb >> 62) & 2u) | (unsigned)steep;", "unsigned octant = (unsigned)steep;")])
 
     # ----- oracle: hypot -----
     expect_test_fails("hypot/s0 (the square root) off by 1 per cent", [(H, "double s0 = gmath_sqrt_impl(sf);", "double s0 = 1.01 * gmath_sqrt_impl(sf);")])
@@ -660,7 +622,7 @@ def main():
     R("pow exact of 55 bits", "power > 0x003fffffffffffffull / s", "power > 0x007fffffffffffffull / s", pow_found)
     R("pow exact with an even y taken for its odd part", "  N <<= F; /*", "  N <<= 0; /*", pow_found)
     R("pow exact power of two for a negative y inverted", "(y < 0 ? -E : E) * (int)N", "E * (int)N", pow_claims)
-    R("pow exact subnormal x one binade off", "    f = 1;\n  }\n  *e = f - 1075;", "    f = 0;\n  }\n  *e = f - 1075;", pow_found)
+    expect_rounding_test_fails("rounding/pow exact subnormal x one binade off", [("cr_driver.h", "    f = 1;\n  }\n  *e = f - 1075;", "    f = 0;\n  }\n  *e = f - 1075;")], pow_found)
     R("pow slow bound too coarse", "#define GMATH_CR_POW_MP_ERROR 238", "#define GMATH_CR_POW_MP_ERROR 150", pow_corpus)
     R("pow slow logarithm short of what y magnifies", "for (int i = 49; i >= 0; --i) {", "for (int i = 45; i >= 0; --i) {", "PowSlowPathMeetsItsBound")
     R("pow slow from the fast logarithm", "gmath_cr_log_mp(rm_raw(gmath_bits(x), 52, 1023))));", "rm_raw(gmath_bits(gmath_log(x)), 52, 1023)));", pow_corpus)
@@ -677,6 +639,71 @@ def main():
     C("1/ln2 constant wrong in word 0", "0xd1a13247u", "0xd2a13247u", "LogSlowPathsMeetTheirBound")
     C("1/ln10 constant wrong in word 0", "0xf78ea53cu", "0xf88ea53cu", "LogSlowPathsMeetTheirBound")
     expect_rounding_test_fails("rounding/rounding test always satisfied", [("cr_driver.h", "return low == high;", "return low == high || e > 0;")], "ExpCorpusBitForBit", "LogCorpusBitForBit")
+
+    # ----- correct rounding: the two paths of atan2.c -----
+    I = lambda name, old, new, *tests: expect_rounding_test_fails("inverse/" + name, [(A, old, new)], *tests, test=INVERSE_TEST)
+    asin_bound, acos_bound, atan_bound, atan2_bound = ("%sFastPathStaysWithinItsBound" % f for f in ("Asin", "Acos", "Atan", "Atan2"))
+    asin_corpus, acos_corpus, atan_corpus, atan2_corpus = ("%sCorpusBitForBit" % f for f in ("Asin", "Acos", "Atan", "Atan2"))
+    near = "NearMidpointsTakeTheSlowPath"
+    by_sine, by_sum = "SlowPathMeetsItsBoundBySineAndCosine", "SlowPathMeetsItsBoundByTheAdditionTheorem"
+    by_unit, by_root = "SlowPathOfAsinAndAcosMeetsItsBound", "SlowSquareRootMeetsItsBound"
+    below_tie, below_quotient = "Atan2BelowAMidpointOfSubnormalsRoundsDown", "Atan2OfTinyQuotientsIsJustBelowTheQuotient"
+    raises, both_sides = "Atan2OfTinyQuotientsRaisesWhatTheResultSays", "Atan2IsTheSameOnBothSidesOfTheGap"
+
+    for f, call, corpus in (("asin", "gmath_arc_unit_mp(x, 0)", asin_corpus), ("acos", "gmath_arc_unit_mp(x, 1)", acos_corpus),
+                            ("atan", "gmath_arc_atan2_mp(x, 1.0)", atan_corpus)):
+        I(f + " fast path trusted for every argument", "err, &y)) {\n    return gmath_arc_slow_result(" + call, "err, &y) && err < 0) {\n    return gmath_arc_slow_result(" + call, corpus)
+    I("atan2 fast path trusted for every argument", "if (!gmath_cr_test(w.hi, w.lo, err, &r)) {", "if (!gmath_cr_test(w.hi, w.lo, err, &r) && err < 0) {", atan2_corpus)
+    I("bound of the series far too small", "* 0x1p-50 + w.hi * 0x1p-97;", "* 0x1p-60 + w.hi * 0x1p-97;", atan_bound)
+    I("bound of the pairs far too small", "* 0x1p-50 + w.hi * 0x1p-97;", "* 0x1p-50 + w.hi * 0x1p-105;", acos_bound, near)
+    I("halves of v + F u added as if u's were below v", "gmath_pair d1 = gmath_two_sum(v.hi, f * uh);", "gmath_pair d1 = gmath_fast_two_sum(v.hi, f * uh);", "Atan2FastPathHoldsNextToTheDiagonal")
+    I("numerator without the low part of u", "(u.lo - f * v.lo);", "(0.0 * u.lo - f * v.lo);", asin_bound, acos_bound)
+    I("numerator without the low part of v", "(u.lo - f * v.lo);", "(u.lo - 0.0 * v.lo);", asin_bound, acos_bound)
+    I("denominator without its low parts", "  den.lo = (d1.lo + den.lo) + (v.lo + f * u.lo);", "  den.lo = 0.0 * d1.lo;", atan2_bound)
+    I("denominator without the low part of v", "(v.lo + f * u.lo);", "(0.0 * v.lo + f * u.lo);", asin_bound, acos_bound)
+    I("denominator without the low part of u", "(v.lo + f * u.lo);", "(v.lo + 0.0 * u.lo);", asin_bound, acos_bound)
+    I("quotient's remainder dropped", "a.lo += row[1] + ((tl - tl * z) + c);", "a.lo += row[1] + (0.0 * tl + c);", atan_bound)
+    I("quotient's remainder without its rounded product", "(((num.hi - p.hi) - p.lo) +", "((num.hi - p.hi) +", atan_bound)
+    I("table's low part dropped", "a.lo += row[1] + ((tl", "a.lo += 0.0 * row[1] + ((tl", atan_bound)
+    I("reflection's low part dropped", "b.lo += reflect_lo[octant] +", "b.lo += 0.0 * reflect_lo[octant] +", acos_bound)
+    I("row above the nearest", "u.hi / v.hi * 64.0 + GMATH_ATAN2_MAGIC;", "u.hi / v.hi * 64.0 + 1.0 + GMATH_ATAN2_MAGIC;", atan_bound)
+    I("series term T^3/3 wrong by 2^-45", "(-1.0 / 3.0 + z *", "((-1.0 - 0x1p-45) / 3.0 + z *", atan_bound)
+    I("series term T^7/7 wrong", "z * (-1.0 / 7.0 +", "z * (-1.0 / 6.5 +", atan_bound)
+    I("series term T^9/9 dropped", "+ z * (1.0 / 9.0))));", "+ z * 0.0)));", atan_bound)
+    I("1 - x^2 without the low part of x^2", "s = gmath_fast_two_sum(s.hi, s.lo - sq.lo);", "s = gmath_fast_two_sum(s.hi, s.lo);", asin_bound, acos_bound)
+    I("1 - x^2 rounded", "- gg.lo) + s.lo) / (2.0 * g.hi);", "- gg.lo) + 0.0 * s.lo) / (2.0 * g.hi);", asin_bound, acos_bound)
+    I("square root's remainder without its rounded square", "((s.hi - gg.hi) - gg.lo)", "(s.hi - gg.hi)", asin_bound, acos_bound)
+    I("acos of a negative argument not reflected", "2u * (unsigned)negative + (unsigned)!steep", "2u * (unsigned)(negative && ax > 1.0) + (unsigned)!steep", acos_corpus)
+    I("asin and atan are x below 2^-26", "#define GMATH_ARC_TINY 0x1p-30", "#define GMATH_ARC_TINY 0x1p-26", asin_corpus, atan_corpus)
+    I("acos is pi/2 below 2^-50", "#define GMATH_ARC_COS_TINY 0x1p-60", "#define GMATH_ARC_COS_TINY 0x1p-50", acos_corpus)
+    I("atan is pi/2 from 2^51 on", "#define GMATH_ARC_LARGE 0x1p54", "#define GMATH_ARC_LARGE 0x1p51", atan_corpus)
+
+    I("slow square root one step short", "for (int i = 0; i < 3; ++i) {", "for (int i = 0; i < 2; ++i) {", by_root)
+    I("slow square root of an odd exponent", "rmp m = rm_scale(a, -2 * k);", "rmp m = rm_scale(a, -a.e);", by_root)
+    I("slow series four terms short", "for (int i = 23; i >= 0; --i) {", "for (int i = 19; i >= 0; --i) {", by_sine, by_sum)
+    I("slow angle halved five times and doubled six", "for (int i = 0; i < 6; ++i) {", "for (int i = 0; i < 5; ++i) {", by_sine)
+    expect_rounding_test_fails("inverse/slow angle halved only five times", [(A, "for (int i = 0; i < 6; ++i) {", "for (int i = 0; i < 5; ++i) {"),
+        (A, "rm_scale(rm_mul(t, sum), 6);", "rm_scale(rm_mul(t, sum), 5);")], by_sine, by_sum, test=INVERSE_TEST)
+    I("slow angle of a negative x from pi/2", "rm_sub(rm_scale(gmath_cr_pi_half, 1), angle)", "rm_sub(gmath_cr_pi_half, angle)", by_sine)
+    I("slow asin loses the sign", "  return rx.s ? rm_neg(angle) : angle;", "  return angle;", asin_corpus)
+    I("slow bound too coarse to tell", "gmath_cr_slow_result(v, GMATH_CR_MP_ERROR)", "gmath_cr_slow_result(rm_raw(gmath_bits(gmath_double(rm_pack(v, 40, 1023) << 12)), 52, 1023), GMATH_CR_MP_ERROR)", atan_corpus, atan2_corpus)
+    expect_rounding_test_fails("inverse/pi constant wrong in word 0", [("cr_constants.h", "0x3b139b22u", "0x3c139b22u")], by_sum, test=INVERSE_TEST)
+
+    I("atan2 of a quotient below 2^-25 taken from the quotient", "#define GMATH_ATAN2_GAP 55", "#define GMATH_ATAN2_GAP 25", atan2_corpus)
+    I("atan2 midpoints left to the quotient's rounding", "if (gap <= -1022 && gmath_atan2_tie(u, v)) {", "if (gap <= -5000 && gmath_atan2_tie(u, v)) {", below_tie, atan2_corpus)
+    I("atan2 midpoints looked for one binade off", "return eu - ev == -1075 && p % q == 0;", "return eu - ev == -1074 && p % q == 0;", below_tie)
+    I("atan2 midpoints only for a divisor that is a power of two", "return eu - ev == -1075 && p % q == 0;", "return eu - ev == -1075 && q == 1 && p % q == 0;", below_tie, atan2_corpus)
+    I("atan2 quotient rounded twice", "gmath_atan2_scaled(mu, -60) / gmath_atan2_scaled(mv, -60 - gap)", "mu / mv * gmath_double((uint64_t)(gap + 1022 > 0 ? gap + 1022 : 0) << 52)", below_quotient, atan2_corpus)
+    I("atan2 gap not limited", "  if (gap < -1080) {\n    gap = -1080;\n  }\n", "", below_quotient, atan2_corpus)
+    I("atan2 exact quotient raises nothing", "return gmath_cr_tiny(gmath_atan2_scaled(mu, -60) / gmath_atan2_scaled(mv, -60 - gap));", "return gmath_atan2_scaled(mu, -60) / gmath_atan2_scaled(mv, -60 - gap);", raises)
+    I("atan2 scaled only from 2^-1060 down", "ub < gmath_bits(0x1p-500)", "ub < gmath_bits(0x1p-1060)", "Atan2IsTheSameAtEveryScale", atan2_corpus)
+    itc = table_variant("inverse-control", [], INVERSE_TEST)
+    if itc is not None:
+        r = subprocess.run([str(itc / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())
+        if r.returncode != 0:
+            fail("control: testCorrect_rounding_inverse fails on the unplanted copy:\n%s" % r.stdout[-1500:])
+        else:
+            print("  ok   control: the unplanted copy passes testCorrect_rounding_inverse")
     rtc = table_variant("rounding-control", [], ROUNDING_TEST)
     if rtc is not None:
         r = subprocess.run([str(rtc / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())
@@ -685,11 +712,9 @@ def main():
         else:
             print("  ok   control: the unplanted copy passes testCorrect_rounding")
 
-    # ----- hash: one ulp of the coefficients the corpus has witnesses for -----
-    for name, patches, fn, dist in hash_plants():
-        expect_hash_fails("coefficient/" + name, patches)
-    for name, patches, fn, dist in row_hash_plants(range(8, 65)):
-        expect_hash_fails("table/" + name, patches)
+    # ----- hash: one ulp of a table entry -----
+    for j, col, how in ((8, "atan F hi", "down"), (40, "atan F hi", "up")):
+        expect_hash_fails("table/atan2 row %d %s %s one ulp" % (j, col, how), [row_patch(AT, AROWS, j, 0, how)])
 
     # ----- table: a table that no corpus input can show wrong -----
     TT = lambda name, patches, which: expect_table_test_fails(name, patches, "ElementaryTables." + which)
@@ -707,9 +732,11 @@ def main():
     TT("table/log offset pattern shifted", [define_patch(ET, "GMATH_LOG_OFF", "0x3FE6B00000000000ULL")], "LogRowsAreMinusLogOfTheirMultiplier")
     TT("table/log row 74 c not 1", [row_patch(ET, LOGROWS, 74, 0, "up")], "LogRowsAreMinusLogOfTheirMultiplier")
     TT("table/atan2 row 30 lo zeroed", [row_patch(AT, AROWS, 30, 1, "zero")], "Atan2RowsAreTheTaylorSeriesOfArctangent")
-    TT("table/atan2 row 3 hi up one ulp (unread)", [row_patch(AT, AROWS, 3, 0, "up")], "Atan2RowsAreTheTaylorSeriesOfArctangent")
+    TT("table/atan2 row 3 hi up one ulp", [row_patch(AT, AROWS, 3, 0, "up")], "Atan2RowsAreTheTaylorSeriesOfArctangent")
     TT("table/atan2 row 100 differs from row 64", [row_patch(AT, AROWS, 100, 2, "up")], "Atan2RowsAreTheTaylorSeriesOfArctangent")
-    TT("table/atan2 row 50 G6 doubled", [row_patch(AT, AROWS, 50, 7, "rel", 1.0)], "Atan2RowsAreTheTaylorSeriesOfArctangent")
+    for j in (8, 40, 56):
+        for label, col, delta in ATAN_G:
+            TT("table/atan2 row %d %s off by %g" % (j, label, delta), [row_patch(AT, AROWS, j, col, "rel", delta)], "Atan2RowsAreTheTaylorSeriesOfArctangent")
     TT("table/hypot start row 5 off by 1%", [(HT, hypot_row(5)[0], hypot_row(5)[1])], "HypotReciprocalSquareRootStart")
     TT("table/hypot start row 300 off by 1%", [(HT, hypot_row(300)[0], hypot_row(300)[1])], "HypotReciprocalSquareRootStart")
     TT("table/exp poly c3 off by 2^-6 (the table test sees it)", [coef_patch(ET, "gmath_exp_poly", 3, "rel", rel(6))], "ExpPolynomialOverTheReducedRange")
@@ -717,7 +744,6 @@ def main():
         TT("table/exp poly %s off by %g" % (label, delta), [coef_patch(ET, "gmath_exp_poly", k, "rel", delta)], "ExpPolynomialOverTheReducedRange")
     TT("table/exp magic number 2^52 not 1.5 * 2^52", [define_patch(E, "GMATH_EXP_MAGIC", "0x1.0p52")], "ConstantsAreTheirDefinitions")
     TT("table/log2f Taylor quadratic wrong", [(E, "double p = z + (z * z) * (-0.5 + z *", "double p = z + (z * z) * (-0.25 + z *")], "Log2FloatKernelHasSubUlpReserve")
-    TT("table/atan2 poly P5 off by 2^-4", [coef_patch(AT, "gmath_atan2_poly", 5, "rel", rel(4))], "Atan2DirectPolynomialOverItsRange")
     TT("table/L1 not 30 bits", [define_patch(ET, "GMATH_EXP_L1", "0x1.62e42fe800001p-8")], "ConstantsAreTheirDefinitions")
     TT("table/ln2 low part dropped", [define_patch(ET, "GMATH_LN2_LO", "0x0p+0")], "ConstantsAreTheirDefinitions")
 

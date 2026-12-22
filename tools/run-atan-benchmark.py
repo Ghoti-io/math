@@ -50,7 +50,7 @@ def main():
  if cpu.exists():
   text=cpu.read_text();context['cpu_model']=next((line.split(':',1)[1].strip() for line in text.splitlines() if line.startswith(('model name','Hardware'))),None)
  context['loader_environment']={key:os.environ.get(key) for key in ['LD_PRELOAD','LD_LIBRARY_PATH','LD_AUDIT','GLIBC_TUNABLES']}
- context['source_sha256']={str(path):digest(path) for path in [Path('tools/bench-atan.c'),Path('src/elementary/atan.c'),Path('src/elementary/atan2.c'),Path('src/elementary/atan2_table.h'),Path('src/elementary/elem_common.h'),Path('tests/fp_controls.h')] if path.exists()}
+ context['source_sha256']={str(path):digest(path) for path in [Path('tools/bench-atan.c'),Path('src/elementary/atan2.c'),Path('src/elementary/atan2_table.h'),Path('src/elementary/elem_common.h'),Path('tests/fp_controls.h')] if path.exists()}
  context['host_libm']={}
  for path in re.findall(r'libm\.[^ \t\n]+[ \t]+=>[ \t]+([^ \t\n]+)',context['dynamic_libraries'].get('stdout','')):
   if Path(path).is_file():context['host_libm'][path]=digest(path)

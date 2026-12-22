@@ -87,7 +87,7 @@ def main():
             cache.prepare(root)
         finally:
             cache.answer = original
-        if len(seen) != 26382:
+        if len(seen) != 26400:
             raise RuntimeError('native deterministic population accounting differs')
         cache.prepare(root, True)
         payload = root/'atan.corpus'

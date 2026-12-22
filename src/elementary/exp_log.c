@@ -738,25 +738,6 @@ static uint64_t gmath_cr_exact_sqrt(uint64_t m) {
   return r * r == m ? r : 0;
 }
 
-/* The odd m and the e with |x| = 2^e m, for a finite nonzero x. */
-static uint64_t gmath_cr_odd_part(double x, int * e) {
-  uint64_t ab = gmath_bits(x) & GMATH_ABS_MASK;
-  uint64_t m = ab & 0x000fffffffffffffull;
-  int f = (int)(ab >> 52);
-  if (f != 0) {
-    m |= 0x0010000000000000ull;
-  }
-  else {
-    f = 1;
-  }
-  *e = f - 1075;
-  while ((m & 1) == 0) {
-    m >>= 1;
-    ++*e;
-  }
-  return m;
-}
-
 /*
  * The exact results and midpoints of pow.  For a positive finite x != 1 and a
  * nonzero y with |y log x| <= 750, returns 1 and stores x^y if that is a number

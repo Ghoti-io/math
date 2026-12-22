@@ -1,12 +1,12 @@
 # FNV-1a 64 over the little-endian bytes of every result, sin cos tan atan2 exp log pow hypot sqrt floor ceil trunc round rint fabs copysign scalbn frexp ilogb, in corpus order.
 # `hash` and `count` are over all nineteen; each `fn` line is one function alone; sqrt_portable, sqrt_hardware and ldexp are variants, outside the total, that must equal sqrt and scalbn; decimal_parse (bits, flags, bytes consumed), decimal_shortest, decimal_digits and radix_digits (sign, digits, exponent), sum (result bits) and binary16 (bits, and the double they widen to) are outside the total too.
 # Written by `make corpus-hash-update`; checked by check-corpus-hash, testTrig, testElementary and the cross-target scripts.
-hash 5394f2a036f347f5
-count 304573
+hash 9de577a2be7b5feb
+count 311820
 fn sin bb850624eb398f67 22451
 fn cos 1f4bee6762e10e03 22451
 fn tan 9eb9724c9e629701 22451
-fn atan2 c72b31442d4013d2 13169
+fn atan2 e6b0a1773727fe5c 20416
 fn scalbln 47ab6ee726681988 48194
 fn scalblnf ef95ceda283f36cc 17604
 fn logb e0aa81ad34f8834b 32318
@@ -27,7 +27,7 @@ fn lround 29062da116a95b78 12886
 fn llround 29062da116a95b78 12886
 fn lroundf f55e957431a9f6ae 5792
 fn llroundf f55e957431a9f6ae 5792
-fn atan ec6946b8a9e1891b 28278
+fn atan 526cf8658d04e6b3 28296
 fn atanf 471e594171d32a6d 13114
 fn cbrtf 9062b0d1bd1deb80 74650
 fn atan2f 8d0b62145c46c98a 35309
@@ -94,8 +94,8 @@ fn decimal_digits ea242e39d1580990 6342
 fn radix_digits b2043465e03558f7 8610
 fn sum 2f86ac31e6af8cce 918
 fn binary16 216143238d575f91 9020
-fn asin 99b5c314ca65f0cd 4556
-fn acos f88dbe19b7b1fb16 4556
+fn asin d570291f54b7e4e5 4582
+fn acos 62978c4566a12b4f 4582
 fn asinf e39c4062a5a8df41 3214
 fn acosf 8272c9884e2ccee5 3214
 fn log1p 9a66d2d1134113ae 6444

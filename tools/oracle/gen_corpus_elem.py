@@ -57,7 +57,12 @@ The inputs, by function (see the functions below for the details):
   atan2   the specials crossed with the specials; all four quadrants; extreme
           ratios (past 2^1074); near an axis; near the diagonal; every table
           row and the half-way points where the nearest row changes; the
-          thresholds of the direct path and of the scaling
+          thresholds of the direct path and of the scaling; and, for the correct
+          rounding (atan2_rounding_inputs), quotients that are exactly a double or
+          the midpoint of two subnormals and their neighbors, quotients as close
+          to a midpoint as there are, the ratios where one method hands over to
+          the next, results next to pi/2 and pi, the extreme exponents, and both
+          coordinates next to one power of two
   hypot   the specials crossed with the specials; Pythagorean triples scaled
           by powers of two and by small integers; both legs near DBL_MAX, near
           DBL_MIN and subnormal; the ratio thresholds; near equal legs; the
@@ -111,7 +116,11 @@ def exact_value(fn, args):
         if fn == "pow":
             return a[0] ** a[1]
         if fn == "atan2":
-            return gmpy2.atan2(a[0], a[1])
+            # Toward zero: next to the positive x axis the angle is y/x less a third of its
+            # cube, which 600 bits can not hold for a small y/x.  Rounded to nearest, it
+            # would come out as y/x itself, on the wrong side of the tie if that is one.
+            with gmpy2.context(gmpy2.get_context(), round=gmpy2.RoundToZero):
+                return gmpy2.atan2(a[0], a[1])
         if fn == "hypot":
             return gmpy2.hypot(a[0], a[1])
     raise SystemExit("unknown function " + fn)
@@ -385,6 +394,8 @@ HARD = {
 # not visible.
 # ---------------------------------------------------------------------------
 WITNESSES = {
+    # Found against an earlier kernel of atan2 with a fitted polynomial, which had the
+    # coefficients named here.  They stay as ordinary arguments of the population.
     "atan2": (
         (0x3fc60f2d9768aaf3, 0x3ff724614cdd2819),  # atan2 P0 up one ulp
         (0x3fc9b0b501e27de3, 0x3ffbd204598a0b1b),  # atan2 P0 up one ulp
@@ -1031,7 +1042,83 @@ def atan2_inputs(rng, size):
         add(1.0, lu(rng, 2.0 ** -60, 2.0 ** 60, True))
     for w in WITNESSES["atan2"]:
         add(double_of(w[0]), double_of(w[1]))
+    atan2_rounding_inputs(rng, size, add)
     return I.items
+
+
+def next_to_a_midpoint(rng, a, r):
+    """(y, x, c) with y 2^a = c x + r, r odd, x of 53 bits and odd, y of up to 53 and c
+    odd of 54: y/x is r/(c x) of itself from the midpoint c 2^-a."""
+    while True:
+        x = rng.getrandbits(51) << 1 | 1 | 1 << 52
+        y = r * pow(pow(2, a, x), -1, x) % x
+        c = ((y << a) - r) // x
+        if c % 2 == 1 and c >> 53 == 1:
+            return y, x, c
+
+
+def atan2_rounding_inputs(rng, size, add):
+    """The arguments that the correct rounding turns on."""
+    n = size["atan2_round"]
+
+    def quadrant(y, x):
+        add(rng.choice((-1, 1)) * y, rng.choice((-1, 1)) * x)
+
+    def exact(quotient, divisor, shift, f):
+        """y/x = quotient 2^shift for the odd part divisor of x = divisor 2^f."""
+        if (quotient * divisor).bit_length() > 53 or not -1074 <= f + shift <= 960:
+            return
+        x, y = math.ldexp(divisor, f), math.ldexp(quotient * divisor, f + shift)
+        add(rng.choice((-1, 1)) * y, x)
+        add(double_of(bits_of(y) + 1), x)
+        if y > DENORM_MIN:
+            add(double_of(bits_of(y) - 1), x)
+
+    # exact quotients: midpoints of subnormals (an odd multiple of 2^-1075), then doubles
+    for i in range(n):
+        bits = rng.randrange(1, 54)
+        q = 1 if i < 4 else (1 << 53) - 1 if i < 8 else rng.getrandbits(bits) | 1 | 1 << (bits - 1)
+        room = 53 - q.bit_length()
+        d = rng.getrandbits(rng.randrange(1, room + 1)) | 1 if room else 1
+        exact(q, d, -1075, rng.randrange(1, 960))
+        exact(q, d, rng.choice((-1074, -1073, -1072)), rng.randrange(1, 960))
+        exact(q, d, rng.randrange(-1020, -56), rng.randrange(-50, 900))
+        exact(q, d, -q.bit_length() - rng.randrange(0, 56), rng.randrange(-900, 900))
+    # quotients next to a midpoint of normal doubles, at every ratio
+    for i in range(n):
+        y, x, _ = next_to_a_midpoint(rng, rng.choice((54, 55)), rng.choice((-3, -1, 1, 3)))
+        f = rng.randrange(-20, 20)
+        shift = -rng.randrange(0, 60) if i % 2 else -rng.randrange(60, 1010)
+        add(rng.choice((-1, 1)) * math.ldexp(y, f + shift), math.ldexp(x, f))
+    # the ratios where the exact quotient, or the constant, takes over; pi/2 and pi
+    for _ in range(n):
+        x = math.ldexp(1.0 + rng.getrandbits(52) / (1 << 52), rng.randrange(-900, 900))
+        y = math.ldexp(1.0 + rng.getrandbits(52) / (1 << 52), math.frexp(x)[1] - 1 - rng.randrange(50, 60))
+        quadrant(y, x)
+        quadrant(x, y)
+    for low in (1.0, 2.0 - 2.0 ** -52):
+        for high in (1.0, 2.0 - 2.0 ** -52):
+            for gap in (1, 26, 27, 52, 53, 54, 55, 56, 57):
+                for sx in (-1, 1):
+                    add(math.ldexp(low, -gap), sx * high)
+                    add(high, sx * math.ldexp(low, -gap))
+    # the smallest normal result, from both sides
+    for _ in range(n // 4):
+        x = math.ldexp(1.0 + rng.getrandbits(52) / (1 << 52), rng.randrange(1, 1000))
+        for y in around(x * DBL_MIN, 2):
+            add(y, x)
+    # the extreme exponents
+    ends = [DENORM_MIN, 2 * DENORM_MIN, 3 * DENORM_MIN, DBL_MIN - DENORM_MIN, DBL_MIN, double_of(bits_of(DBL_MIN) + 1),
+            math.ldexp(1.0, 1023), double_of(bits_of(DBL_MAX) - 1), DBL_MAX, 1.0, 2.0, 3.0]
+    for y in ends:
+        for x in ends:
+            for sx in (-1, 1):
+                add(rng.choice((-1, 1)) * y, sx * x)
+    # both next to one power of two
+    for _ in range(n):
+        f = rng.randrange(-500, 500)
+        y, x = (math.ldexp(1.0 - rng.getrandbits(rng.randrange(1, 30)) * 2.0 ** -53, f) for _ in range(2))
+        quadrant(y, x)
 
 
 def hypot_inputs(rng, size):
@@ -1101,7 +1188,7 @@ COMMITTED = dict(exp_half=60, exp_n=300, exp_uniform=1500, exp_small=600, exp_un
                  pow_sub_x=200, pow_small_int=300, pow_pow2=200, pow_shape=3, pow_neighbors=500, pow_one=400,
                  pow_last=60, pow_subnormal=500, pow_large=800,
                  atan2_quad=1500, atan2_ang=1500, atan2_ratio=1000, atan2_sub=300, atan2_axis=500, atan2_diag=150,
-                 atan2_direct=500, atan2_x1=150,
+                 atan2_direct=500, atan2_x1=150, atan2_round=400,
                  hypot_ang=1500, hypot_ratio=700, hypot_spread=1200, hypot_exp=500, hypot_near=500, hypot_scaled=400)
 FRESH = dict(exp_half=8, exp_n=40, exp_uniform=500, exp_small=200, exp_unit=100, exp_sub=150, exp_over=100,
              log_ulps=40, log_near1=250, log_uniform=250, log_wide=500, log_sub=150, log_mid=200,
@@ -1109,7 +1196,7 @@ FRESH = dict(exp_half=8, exp_n=40, exp_uniform=500, exp_small=200, exp_unit=100,
              pow_sub_x=60, pow_small_int=100, pow_pow2=60, pow_shape=1, pow_neighbors=150, pow_one=150,
              pow_last=20, pow_subnormal=200, pow_large=300,
              atan2_quad=500, atan2_ang=500, atan2_ratio=350, atan2_sub=100, atan2_axis=150, atan2_diag=40,
-             atan2_direct=200, atan2_x1=50,
+             atan2_direct=200, atan2_x1=50, atan2_round=130,
              hypot_ang=500, hypot_ratio=250, hypot_spread=400, hypot_exp=150, hypot_near=150, hypot_scaled=120)
 
 

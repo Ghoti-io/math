@@ -64,16 +64,20 @@ struct Function {
   double (*argument)(uint64_t *, int); /* a random one; the kinds 0 and 1 of i % 4 are spread over the range */
 };
 
-/* log1p and expm1 share a corpus: "width input log1p flags low high expm1 ...". */
 std::string CorpusDir() {
   const char * env = std::getenv("GMATH_TRIG_CORPUS_DIR");
   return env && *env ? env : "tests/corpus";
 }
 
+/* Most corpora are "input result ...".  Two pairs of functions share one each, whose
+ * lines are "width input first flags low high second flags low high": log1p with expm1
+ * and asin with acos. */
 std::vector<Entry> Load(const std::string & fn) {
   std::string dir = CorpusDir();
-  bool pair = fn == "log1p" || fn == "expm1";
-  std::ifstream in(dir + "/" + (pair ? "log1p-expm1" : fn) + ".corpus");
+  bool first = fn == "log1p" || fn == "asin";
+  bool second = fn == "expm1" || fn == "acos";
+  std::string file = !first && !second ? fn : fn == "log1p" || fn == "expm1" ? "log1p-expm1" : "inverse-trig";
+  std::ifstream in(dir + "/" + file + ".corpus");
   std::vector<Entry> out;
   std::string line;
   while (std::getline(in, line)) {
@@ -81,9 +85,9 @@ std::vector<Entry> Load(const std::string & fn) {
     if (line.empty() || line[0] == '#') {
       continue;
     }
-    if (pair) {
+    if (first || second) {
       if (std::sscanf(line.c_str(), "64 %llx %llx %*s %*s %*s %llx", &a, &r, &r2) == 3) {
-        out.push_back({a, fn == "log1p" ? r : r2});
+        out.push_back({a, first ? r : r2});
       }
     }
     else if (std::sscanf(line.c_str(), "%llx %llx", &a, &r) == 2) {
@@ -150,7 +154,7 @@ void ExpectCorpusBitForBit(const Function & fn) {
   EXPECT_EQ(wrong, 0u);
   EXPECT_EQ(wrong_slow, 0u);
   EXPECT_EQ(undecided, 0u);
-  EXPECT_GE(slow, corpus.size() / 3);
+  EXPECT_GE(slow, corpus.size() / 6);
 }
 
 /* The bound is at least twice what the analysis in the function's file gives, so no

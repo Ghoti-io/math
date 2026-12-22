@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import corpus_hash_file
 from atan_reference import (COUNT,SEED,SIGN,INF,QNAN,TINY,LARGE,PIO2,flags,population,selected)
-EXPECTED={'atan-special.corpus': '4536e60e605ae4adf349928c1946ad20aade18a34209ac0f6f2bc852318f694e', 'atan.corpus': 'd5605413f8faf933c8239e9e56f5e087fab54297d7ff6abdb4926ba1d60388fb', 'atan-special.hash': '0f5a04865dfe34dbd9d6b99da65cea0bbbf587d9e2f0448bb661a5e96c8d7764'}
+EXPECTED={'atan-special.corpus': '27dae9e00ae3d2ac54be87049882c8f6b648e0467e9164ae1dfb900c8603eee7', 'atan.corpus': 'aff2ea3883e24fce808d76c5b986f7a60e89fbedd72387e211b0f8db939f0b3c', 'atan-special.hash': 'fbdcd0fda9896bb706c2c3f974a520a896c7b6f583095059669ae3ccc95f98a4'}
 PROVENANCE='# Pinned oracle: atan MPFR 4.2.2 gmpy2 2.3.2 mpmath 1.4.1'
 MAX_BYTES=8*1024*1024
 
@@ -66,7 +66,7 @@ def probe(binary,root,data,rows,generic,seed,count,fresh,pinned):
  pattern=r'atan64 raw ([0-9a-f]{16}) rows ([0-9]+) state ([0-9a-f]{16}) calls ([0-9]+) generic ([0-9a-f]{16}) rows ([0-9]+) from '+re.escape(str(root))+r' seed '+str(seed)+r' count '+str(count)+r' fresh '+str(fresh).lower()+r' maximum ([0-9]+\.[0-9]{9})\n'
  m=re.fullmatch(pattern,r.stdout)
  expected_calls=sum((32 if selected(int(line[:16],16),index) else 1)*8 for index,line in enumerate(data['atan-special.corpus'].splitlines()[4:],1))
- if r.returncode or r.stderr or not m or (int(m[2]),int(m[6]))!=(rows,generic) or not 0<=float(m[7])<=.60 or int(m[4])!=expected_calls:raise RuntimeError('atan actual raw/state output/count differs')
+ if r.returncode or r.stderr or not m or (int(m[2]),int(m[6]))!=(rows,generic) or not 0<=float(m[7])<=.5000001 or int(m[4])!=expected_calls:raise RuntimeError('atan actual raw/state output/count differs')
  if pinned and r.stdout.split(' from ')[0]!=data['atan-special.hash'].splitlines()[1]:raise RuntimeError('atan observed compatibility hash/count differs')
  return r.stdout,(m[5],str(generic))
 

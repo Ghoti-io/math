@@ -20,8 +20,8 @@ from atan_reference import (COUNT, SEED, SIGN, INF, QNAN, power, fraction,
                             floor_log2, round_word, flags, population)
 
 EXPECTED = {
-    'atan-special.corpus': '4536e60e605ae4adf349928c1946ad20aade18a34209ac0f6f2bc852318f694e',
-    'atan.corpus': 'd5605413f8faf933c8239e9e56f5e087fab54297d7ff6abdb4926ba1d60388fb',
+    'atan-special.corpus': '27dae9e00ae3d2ac54be87049882c8f6b648e0467e9164ae1dfb900c8603eee7',
+    'atan.corpus': 'aff2ea3883e24fce808d76c5b986f7a60e89fbedd72387e211b0f8db939f0b3c',
 }
 SEED_SHA = '0bf1c314241e22e767b83a7d0a43bf7dc9d99ea3fba7bdcb3b4a8e436e7be0ec'
 PROVENANCE = '# Pinned oracle: atan MPFR 4.2.2 gmpy2 2.3.2 mpmath 1.4.1'

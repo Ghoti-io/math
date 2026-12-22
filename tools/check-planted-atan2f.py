@@ -210,7 +210,8 @@ def main():
                                    (name, text.count(old)))
             text = text.replace(old, new, 1)
         (stage / 'atan2.c').write_text('#include <errno.h>\n#include <fenv.h>\n' + text)
-        for header in ('elem_common.h', 'atan2_table.h'):
+        for header in ('elem_common.h', 'atan2_table.h', 'cr_constants.h', 'cr_driver.h', 'remaining_mp.h',
+                       'sqrt_impl.h', 'hypot_table.h'):
             shutil.copyfile(SOURCE / header, stage / header)
         compile_log = stage / 'compile.log'
         rc = command(cc + cflags + ['-I', str(stage), '-c', str(stage / 'atan2.c'),

@@ -2,14 +2,19 @@
 
 `gmath_asin`, `gmath_acos`, `gmath_asinf` and `gmath_acosf` complete the
 Float/Double inverse circular function names alongside atan and atan2. They are
-one capability family, with one shared implementation and verification pass.
+one capability family with one verification pass. The double functions are in
+`src/elementary/atan2.c`, the float ones in `src/elementary/inverse_trig.c`.
 Consumers remain unchanged. Name coverage does not imply full libm behavioral
 compatibility.
 
 ## Contract
 
-The numerical target is one result ULP under nearest rounding. General correct
-rounding, directed numerical accuracy, long double, full libm errno behavior,
+`gmath_asin` and `gmath_acos` are correctly rounded under round to nearest;
+for `acos` below 0.0001176 one step of that is not proven.
+[design.md](design.md), "asin, acos, atan and atan2: correctly rounded", has the method,
+the error bounds and what they rest on. The numerical target of `gmath_asinf` and
+`gmath_acosf` is one result ULP under nearest rounding, and general correct rounding is
+outside their contract. For all four, directed numerical accuracy, full libm errno behavior
 and manually inconsistent floating-point controls are outside this contract.
 The implementation never writes rounding controls. It preserves errno, mode,
 incoming standard flags and coherent nontrapping control settings.
@@ -29,7 +34,9 @@ bits in every standard mode. For acos, magnitudes below 2^-60 or 2^-28 return
 nearest pi/2 in every mode. Endpoint constants likewise use nearest bits in all
 modes. These are deterministic special contracts, not directed libm rounding.
 
-## Independently derived shared calculation
+## Independently derived calculation of the float functions
+
+The double functions used it too, until they became correctly rounded.
 
 Integrating the binomial series for `(1-x*x)^(-1/2)` gives
 
@@ -59,12 +66,12 @@ The correction's neglected quadratic terms and compensated arithmetic need a
 separate rounding budget; the tail inequality alone does not prove a global
 one-ULP bound. The independent reference populations below support the stated
 numerical contract. No exhaustive proof or exhaustive input scan is claimed.
-Float evaluates the same bounded Double calculation and narrows once; rare
+Float evaluates this bounded Double calculation and narrows once; rare
 Double/Float double-rounding does not justify a correct-rounding claim.
 
 ## References and gates
 
-`tests/corpus/inverse-trig.corpus` retains all 7,770 compact raw inputs and both
+`tests/corpus/inverse-trig.corpus` retains all 7,796 compact raw inputs and both
 per-input answers, flags and outward real-error intervals. The complete SHA256
 pin is `inverse-trig.sha256`. Seed 20261101 uses 512 iterations per format, each supplying
 a raw-exponent and a uniform-domain draw; both signs are retained, and all resulting seeded answers are
@@ -89,6 +96,9 @@ Standalone `corpus-hash` includes all four supplemental hashes; the original
 87 hashes and legacy aggregate remain unchanged. The hash client introduces
 no fenv/libm link dependency. Use `make prepare-corpora` before building/running
 standalone cross probes, as documented in the README.
+
+The figures from here on were measured with the first implementation, before the double
+functions were correctly rounded and the hard cases were added to the population.
 
 The committed population's closed sampled bounds are below 0.5000 ULP for all
 four APIs. A separate 36,356-input seed/count sample also passes, with maxima

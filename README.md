@@ -36,9 +36,9 @@ contract. All have explicit raw special/state behavior. See
 [log1p-expm1.md](documentation/log1p-expm1.md).
 
 `gmath_asin`, `gmath_acos`, `gmath_asinf` and `gmath_acosf` complete the
-inverse circular family alongside atan/atan2. They share series and half-angle
-reduction, a one-result-ULP nearest target and explicit raw special-value/state
-contracts. See [inverse-sine-cosine.md](documentation/inverse-sine-cosine.md).
+inverse circular family alongside atan/atan2. The double functions are correctly
+rounded; the float ones share series and half-angle reduction and a one-result-ULP
+nearest target. All have explicit raw special-value/state contracts. See [inverse-sine-cosine.md](documentation/inverse-sine-cosine.md).
 
 `gmath_remainder`, `gmath_remainderf`, `gmath_remquo` and `gmath_remquof`
 supply exact nearest-quotient remainders, including subnormals, in every mode.
@@ -55,12 +55,12 @@ General correct rounding and directed numerical accuracy are not promised.
 
 
 `gmath_sin`, `gmath_cos`, `gmath_tan`, `gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`,
-`gmath_log2`, `gmath_log10` and `gmath_pow` on `double` (`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest
+`gmath_log2`, `gmath_log10`, `gmath_pow`, `gmath_asin`, `gmath_acos`, `gmath_atan` and `gmath_atan2` on `double` (`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest
 to the exact value, ties to even (`documentation/design.md` says what that rests on, and
-which step is not proven for `expm1`, `log10` and `pow`, and for `sin`, `cos` and `tan` in a
-middle range of arguments). `gmath_atan2` and `gmath_hypot` are within 1 ulp of the
-true value (measured at most 0.56 ulp, apart from results in the subnormal range of
-`hypot`, which are rounded twice and are within 0.75). All give the same bits on every target, using
+which step is not proven for `expm1`, `log10`, `pow` and `atan2`, and for `sin`, `cos`, `tan`,
+`acos` and `atan` in part of their range). `gmath_hypot` is within 1 ulp of the
+true value (measured at most 0.56 ulp, apart from results in the subnormal range,
+which are rounded twice and are within 0.75). All give the same bits on every target, using
 IEEE operations in a fixed order and integer arithmetic, with the special values and exceptions
 of C99 Annex F.
 
@@ -90,8 +90,10 @@ tininess after rounding, as documented in `basic.h` and `documentation/design.md
   (`documentation/design.md`).
 * `pow`: `exp(y log x)` in the same way, with the logarithm as a double-double accurate to 2^-79.
   Results that are doubles, or midpoints of two, are recognized and rounded in integers.
-* `atan2`: the octant reflection added in a double-double to a table-driven arctangent of the
-  quotient, whose remainder is formed exactly.
+* `asin`, `acos`, `atan` and `atan2`: the angle of a point, one kernel for the four: the octant
+  reflection added in a double-double to a table-driven arctangent of the quotient, with a proven
+  error bound, a rounding test and a 256-bit evaluation, as for `exp`. An `atan2` whose quotient
+  is tiny is decided from the exact quotient.
 * `hypot`: the squares as exact sums, the correctly rounded `gmath_sqrt` of their sum and one
   correction from the exact residual, so there is no host `sqrt`, and no spurious overflow or
   underflow.
@@ -232,7 +234,8 @@ Existing corrupt caches fail; the target does not silently replace them.
 
 
 `tests/corpus/` holds the oracle's answers for every function: 22,451 inputs each for
-`sin`, `cos` and `tan` and 7,798 to 15,544 for the others, with the correctly rounded
+`sin`, `cos` and `tan`, 20,416 for `atan2`, 4,582 for `asin` and `acos`, and mostly 6,000 to
+28,000 for the others, with the correctly rounded
 result and the exact value's distance from it (for `sqrt`, the rounding functions and the exponent
 functions, which have one correct answer, 2,341 to 47,036 inputs and the answer itself, which the test
 requires to the bit), written by MPFR (through gmpy2,

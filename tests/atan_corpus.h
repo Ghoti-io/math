@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-3.0-only
  * Copyright (C) 2026 Corey Pennycuff
- * Bounded raw corpus checks and independent nearest closed-error cells.
+ * Raw corpus checks, bit for bit, and independent nearest closed-error cells for the
+ * maximum error that is reported.
  */
 #ifndef GMATH_TEST_ATAN_CORPUS_H
 #define GMATH_TEST_ATAN_CORPUS_H
@@ -48,7 +49,7 @@ static int a64_accuracy(uint64_t target,uint32_t error,uint64_t got,double * max
     /* One outward step covers rounding in the closed-cell bound arithmetic. */
     bound=a64_value(bits+1);
     if(bound>*maximum) {*maximum=bound;}
-    status=!(bound<=0.60);
+    status=!(got==target);
   }
 finish:
   if(fesetenv(&saved)) {status=1;}

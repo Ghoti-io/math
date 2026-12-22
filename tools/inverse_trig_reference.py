@@ -34,6 +34,15 @@ MIDPOINT_CASES = {
     32: (0x371c4440,0x3ca0b1c0,0x3d200000,0x3e1b6028,0x3e1c8078,0x3e5c1da8,0x3e786af0,0x3e823f3a,0x3e983336,0x3e983fc0,0x3e9a36c6,0x3ed057c0,0x3ed2fefe,0x3ee59acc,0x3eeaee7c,0x3f12edc3,0x3f6745fc,0x3f6f5ebe,0x3f7227da,0x3f772daf,0x3f7bd406,0x3f7f6619,0x3f7fff9a,0x3f7fffb8),
 }
 
+# Binary64 arguments whose inverse sines or cosines lie next to a midpoint or a double:
+# the hardest of Lefevre and Muller, "Worst cases for correct rounding of the elementary
+# functions in double precision" (2001), tables 9 and 11, and the closest ones that
+# tools/oracle/check_tiny_breakpoints.py prints.
+HARD_CASES=(0x3ebdfffffffff02e,0x3ecdffffffffc0b8,0x3fde9950730c4696,0x3f4fd737be914578,
+            0x3e57137449123ef6,0x3e64f747439b3489,0x3e57137449123ef5,0x3e6bcee70ebe7ec6,
+            # near enough to a midpoint that the low bits of a pair of doubles decide
+            0x3f7ea200f8fbdcda,0x3f80afa094519726,0x3fefffcfa2cdb774,0x3fefffbe6f1a82b9,0x3f7df041dc516cd6)
+
 def population(width,seed,count):
     p,bias=(52,1023) if width==64 else (23,127)
     sign=1<<(width-1);one=bias<<p;inf=(2*bias+1)<<p
@@ -44,6 +53,8 @@ def population(width,seed,count):
                    (bias-60 if width==64 else bias-28)<<p]:
         for delta in range(-8,9):add(center+delta)
     for word in MIDPOINT_CASES[width]:add(word)
+    if width==64:
+        for word in HARD_CASES:add(word)
     for delta in range(1,129):add(one-delta)
     for e in range(0,bias+1,4):
         for mantissa in [0,1,(1<<p)-1]:add((e<<p)|mantissa)

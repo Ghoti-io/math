@@ -97,7 +97,8 @@ def main():
             if anchor.count(old)!=1: raise RuntimeError('unary plant anchor must match once: '+name)
             text=original.replace(anchor,anchor.replace(old,new,1),1)
         source = stage/'atan2.c';source.write_text('#include <errno.h>\n#include <fenv.h>\n'+text)
-        for header in ('elem_common.h', 'atan2_table.h'):
+        for header in ('elem_common.h', 'atan2_table.h', 'cr_constants.h', 'cr_driver.h', 'remaining_mp.h',
+                       'sqrt_impl.h', 'hypot_table.h'):
             shutil.copyfile(Path('src/elementary')/header, stage/header)
         obj = stage/'atan2.o';binary = stage/'testAtanf'
         if command(cc+cflags+['-c', str(source), '-o', str(obj)], stage/'compile.log'):

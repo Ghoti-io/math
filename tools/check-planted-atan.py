@@ -17,7 +17,7 @@ def main():
   (work/(label+'.log')).write_text(r.stdout+r.stderr);records.append(dict(label=label,command=cmd,returncode=r.returncode,elapsed_seconds=time.time()-start));(work/'commands.json').write_text(json.dumps(records,indent=2)+'\n')
   if r.returncode!=status:raise RuntimeError(label+' actual status '+str(r.returncode)+' expected '+str(status)+' '+r.stderr[-600:])
   return r
- source=Path('src/elementary/atan.c').read_text()
+ source=Path('src/elementary/atan2.c').read_text()
  def build(label,text,status=1):
   file=work/(label+'.c');obj=work/(label+'.o');raw=work/(label+'-raw');unit=work/(label+'-unit')
   file.write_text('#include <errno.h>\n#include <fenv.h>\n'+text)
@@ -30,35 +30,32 @@ def main():
   print('atan source/state '+label+' calibrated',flush=True)
  build('control',source,0)
  faults=[
- ('signaling-invalid-loss','(void)gmath_invalid();','(void)0;'),
- ('quiet-invalid-gain','if (!(word & UINT64_C(0x0008000000000000)))','if (1)'),
- ('nan-payload','return gmath_double(UINT64_C(0x7ff8000000000000));','return gmath_double(word | UINT64_C(0x0008000000000000));'),
- ('zero-inexact','if (!magnitude) {','if (!magnitude) {\n    atan_inexact();'),
- ('tiny-cutoff','UINT64_C(0x3e10000000000000)','UINT64_C(0x3e50000000000000)'),
- ('underflow-loss','(void)gmath_underflow(0);','atan_inexact();'),
- ('normal-underflow-gain','magnitude < UINT64_C(0x0010000000000000)','magnitude <= UINT64_C(0x0010000000000000)'),
- ('force-only-inexact','volatile double ignored = one + tiny;','volatile double ignored = one; (void)tiny;'),
- ('large-early','UINT64_C(0x4350000000000000)','UINT64_C(0x4330000000000000)'),
- ('large-late','UINT64_C(0x4350000000000000)','UINT64_C(0x7ff0000000000000)'),
- ('large-constant','UINT64_C(0x3ff921fb54442d18)','UINT64_C(0x3ff921fb54442d19)'),
- ('large-sign','(word & GMATH_SIGN_BIT)','UINT64_C(0)'),
- ('kernel-abscissa','gmath_atan2(x, 1.0)','gmath_atan2(x, -1.0)'),
- ('infinity-inexact','  atan_inexact();\n  return result;','  if(magnitude < GMATH_INF_BITS) {atan_inexact();}\n  return result;')]
- marker='  uint64_t word = gmath_bits(x), magnitude = word & GMATH_ABS_MASK;'
- for label,operation in [('errno-zero','errno=0;'),('errno-clean','if(errno==0)errno=17;'),('incoming-inexact','(void)feclearexcept(FE_INEXACT);'),('incoming-invalid','(void)feclearexcept(FE_INVALID);'),('mixed-incoming','if((fetestexcept(FE_INVALID|FE_DIVBYZERO)&(FE_INVALID|FE_DIVBYZERO))==(FE_INVALID|FE_DIVBYZERO))(void)feclearexcept(FE_DIVBYZERO);'),('mode','(void)fesetround(FE_TONEAREST);')]:faults.append((label,marker,'  '+operation+'\n'+marker))
+ ('signaling-invalid-loss','  if (ab > GMATH_INF_BITS) {\n    return gmath_nan_of(x);\n  }\n  if (ab < gmath_bits(GMATH_ARC_TINY)) {','  if (ab > GMATH_INF_BITS) {\n    return gmath_double(GMATH_QNAN_BITS);\n  }\n  if (ab < gmath_bits(GMATH_ARC_TINY)) {'),
+ ('quiet-invalid-gain','  if (ab > GMATH_INF_BITS) {\n    return gmath_nan_of(x);\n  }\n  if (ab < gmath_bits(GMATH_ARC_TINY)) {','  if (ab > GMATH_INF_BITS) {\n    return gmath_invalid();\n  }\n  if (ab < gmath_bits(GMATH_ARC_TINY)) {'),
+ ('nan-payload','  if (ab > GMATH_INF_BITS) {\n    return gmath_nan_of(x);\n  }\n  if (ab < gmath_bits(GMATH_ARC_TINY)) {','  if (ab > GMATH_INF_BITS) {\n    (void)gmath_nan_of(x);\n    return gmath_double(xb | UINT64_C(0x0008000000000000));\n  }\n  if (ab < gmath_bits(GMATH_ARC_TINY)) {'),
+ ('zero-inexact','    return gmath_cr_tiny(x);\n  }\n  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);','    (void)gmath_cr_tiny(1.0);\n    return gmath_cr_tiny(x);\n  }\n  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);'),
+ ('zero-sign','    return gmath_cr_tiny(x);\n  }\n  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);','    return ab == 0 ? 0.0 : gmath_cr_tiny(x);\n  }\n  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);'),
+ ('tiny-exact','    return gmath_cr_tiny(x);\n  }\n  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);','    return x;\n  }\n  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);'),
+ ('normal-underflow-gain','    return gmath_cr_tiny(x);\n  }\n  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);','    if (ab == UINT64_C(0x0010000000000000)) {\n      (void)gmath_underflow(0);\n    }\n    return gmath_cr_tiny(x);\n  }\n  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);'),
+ ('tiny-cutoff','#define GMATH_ARC_TINY 0x1p-30','#define GMATH_ARC_TINY 0x1p-26'),
+ ('large-early','#define GMATH_ARC_LARGE 0x1p54','#define GMATH_ARC_LARGE 0x1p52'),
+ ('constant-exact','  (void)gmath_cr_tiny(1.0); /* inexact */','  (void)0;'),
+ ('large-constant','  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);','  return gmath_arc_constant(GMATH_PI_HI, xb ^ ab);'),
+ ('large-sign','  return gmath_arc_constant(GMATH_PIO2_HI, xb ^ ab);','  return gmath_arc_constant(GMATH_PIO2_HI, 0);'),
+ ('general-sign','    return gmath_arc_slow_result(gmath_arc_atan2_mp(x, 1.0));\n  }\n  return gmath_flip(y, xb ^ ab);','    return gmath_arc_slow_result(gmath_arc_atan2_mp(x, 1.0));\n  }\n  return y;'),
+ ('slow-abscissa','gmath_arc_slow_result(gmath_arc_atan2_mp(x, 1.0))','gmath_arc_slow_result(gmath_arc_atan2_mp(x, -1.0))'),
+ ('undecided-accepted','  if (!gmath_cr_test(w.hi, w.lo, err, &y)) {\n    return gmath_arc_slow_result(gmath_arc_atan2_mp(x, 1.0));','  if (gmath_cr_test(w.hi, w.lo, err, &y) > 1) {\n    return gmath_arc_slow_result(gmath_arc_atan2_mp(x, 1.0));')]
+ marker='double gmath_atan(double x) {\n'
+ for label,operation in [('errno-zero','errno=0;'),('errno-clean','if(errno==0)errno=17;'),('incoming-inexact','(void)feclearexcept(FE_INEXACT);'),('incoming-invalid','(void)feclearexcept(FE_INVALID);'),('mixed-incoming','if((fetestexcept(FE_INVALID|FE_DIVBYZERO)&(FE_INVALID|FE_DIVBYZERO))==(FE_INVALID|FE_DIVBYZERO))(void)feclearexcept(FE_DIVBYZERO);'),('mode','(void)fesetround(FE_TONEAREST);')]:faults.append((label,marker,marker+'  '+operation+'\n'))
  for label,old,new in faults:
   if source.count(old)!=1:raise RuntimeError('atan mutation anchor differs '+label)
   build(label,source.replace(old,new,1))
- # Signed-zero loss is deliberately confined to the first return-by-bits path.
- old='    return gmath_double(word);'
- if source.count(old)!=2:raise RuntimeError('atan raw-return anchors differ')
- build('zero-sign',source.replace(old,'    return gmath_double(0);',1))
- macros=run(words('PLANT_CC')+words('PLANT_CFLAGS')+['-dM','-E','src/elementary/atan.c'],'macros').stdout
+ macros=run(words('PLANT_CC')+words('PLANT_CFLAGS')+['-dM','-E','src/elementary/atan2.c'],'macros').stdout
  if '#define __SSE__ ' in macros:
   operation='uint32_t control;__asm__ volatile("stmxcsr %0":"=m"(control)::"memory");control^=UINT32_C(0x8000);__asm__ volatile("ldmxcsr %0"::"m"(control):"memory");'
-  build('native-control',source.replace(marker,'  '+operation+'\n'+marker,1))
+  build('native-control',source.replace(marker,marker+'  '+operation+'\n',1))
  else:print('atan SSE control plant SKIPPED: actual compiler target lacks SSE',flush=True)
- print('atan 21 source/state plants and supported native control defect detect in C17/C++, with passing control',flush=True)
+ print('atan %d source/state plants and supported native control defect detect in C17/C++, with passing control'%len(faults),flush=True)
 if __name__=='__main__':
  try:main()
  except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:raise SystemExit('atan plants: FAIL: '+str(error))

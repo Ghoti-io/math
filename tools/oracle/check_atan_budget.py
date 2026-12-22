@@ -3,10 +3,11 @@
 # Copyright (C) 2026 Corey Pennycuff
 """Source-linked unary guards/index/range certificate, NOT global accuracy proof.
 
-The old kernel's fitted approximation/evaluation one-ULP contract remains
-measurement-supported. These assertions certify the new guard mathematics,
-constant cell, index safety and necessary finite-range conditions. Source
-fingerprints bind the reviewed operation model, not formal C/compiler proof.
+The error analysis of the correctly rounded kernel is in atan2.c, and
+tests/unit/test_correct_rounding_inverse.cpp measures it. These assertions
+certify the guard mathematics, constant cell, index safety and necessary
+finite-range conditions. Source fingerprints bind the reviewed operation
+model, not formal C/compiler proof.
 """
 if not __debug__:
     raise SystemExit("atan budget certificate requires assertions; run without -O/PYTHONOPTIMIZE")
@@ -20,15 +21,15 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from atan_reference import fraction,power,round_word,TINY,LARGE,PIO2
 import gmpy2
 ROOT=Path(__file__).resolve().parents[2]
-SOURCE_SHA='4ef33fb237df7ff5c2d3d42ec2cc41a3a5ce341781cc2d087c70a36990a0ec16'
-KERNEL_SHA='3ab8d1a6d0a6679ccccc10c56b6c2b3dd022b127605f643ec378f6eb23ec168e'
+SOURCE_SHA='e95c2adea77e5b43f9c3ea8fcfcc475df6f288ccc696d59a53d48e47114a7bc3'
 HELPER_SHA='1c5133eec6e6d4c8016779f9575e84c45d212d3b8ffc94fa36f6cbf7d0596992'
-TABLE_SHA='cc6a484780baaeb2995ac3f8ac4922faec02ca4d9d85a876a94a3f094167a130'
+TABLE_SHA='7934213cfb5f9a4733d93afb9d44a37f23638e0118aa9fe4d3e93a7b5eb9c119'
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,default=ROOT/'src/elementary/atan.c');p.add_argument('--kernel',type=Path,default=ROOT/'src/elementary/atan2.c');p.add_argument('--table',type=Path,default=ROOT/'src/elementary/atan2_table.h');p.add_argument('--helper',type=Path,default=ROOT/'src/elementary/elem_common.h');a=p.parse_args()
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,default=ROOT/'src/elementary/atan2.c');p.add_argument('--table',type=Path,default=ROOT/'src/elementary/atan2_table.h');p.add_argument('--helper',type=Path,default=ROOT/'src/elementary/elem_common.h');a=p.parse_args()
  assert gmpy2.mpfr_version()=='MPFR 4.2.2' and gmpy2.version()=='2.3.2','atan certificate dependency pin'
- for path,expected in [(a.source,SOURCE_SHA),(a.kernel,KERNEL_SHA),(a.table,TABLE_SHA),(a.helper,HELPER_SHA)]:
+ for path,expected in [(a.source,SOURCE_SHA),(a.table,TABLE_SHA),(a.helper,HELPER_SHA)]:
+  if hashlib.sha256(path.read_bytes()).hexdigest()!=expected:print('current fingerprint of %s: %s'%(path.name,hashlib.sha256(path.read_bytes()).hexdigest()))
   assert hashlib.sha256(path.read_bytes()).hexdigest()==expected,'atan source applicability: '+path.name
  assert fraction(TINY)==power(-30) and fraction(LARGE)==power(54)
  assert PIO2==0x3ff921fb54442d18
@@ -48,21 +49,22 @@ def main():
  low,high=bounds;center=fraction(PIO2);half=power(-53)
  assert center-half < low-power(-54) and high < center+half,'atan large nearest cell'
  assert round_word(low)==PIO2 and round_word(high)==PIO2
- # Unary operands give qa=x exactly below one or round(1/x)<=1 above one.
+ # Unary operands give q=x exactly below one or round(1/x)<=1 above one.
  # Multiplication by64 is exact. The magic addition is monotone in each
- # mode and the endpoint atqa=1 is exact, so j cannot exceed64.
+ # mode and the endpoint at q=1 is exact, so j cannot exceed 64.
  for mode in [gmpy2.RoundToNearest,gmpy2.RoundDown,gmpy2.RoundUp,gmpy2.RoundToZero]:
   with gmpy2.context(precision=53,round=mode):
-   for q in [gmpy2.mpfr(1)/8,gmpy2.mpfr(1)]:
+   for q in [gmpy2.mpfr(2)**-54,gmpy2.mpfr(1)/8,gmpy2.mpfr(1)]:
     t=q*64+gmpy2.mpfr(float.fromhex('0x1.8p52'))
     index=int(t-gmpy2.mpfr(float.fromhex('0x1.8p52')))
-    assert 8<=index<=64,'atan unary index endpoints'
+    assert 0<=index<=64,'atan unary index endpoints'
  # Necessary range conditions for the separately reviewed flag model:
- # tiny quotient branch has q>=2^-54; direct polynomial q>=2^-30,
- # while table q>=1/8 gives v<=8 and nonzero beta>=2^-62.
+ # the smaller coordinate is above 2^-54 of the larger, so a nonzero reduced
+ # quotient is not below 2^-108 (the numerator is a multiple of 2^-108 of it),
+ # its cube times 2^-50 and the error of a product of two halves stay normal.
  assert power(-54)>power(-1022)
- assert power(-240-80)>power(-1022)
- assert power(-62*8-80)>power(-1022)
+ assert power(-108*3-50)>power(-1022)
+ assert power(-108*2-106)>power(-1022)
  table=a.table.read_text();values=[float.fromhex(x) for x in re.findall(r'[-+]?0x[0-9a-f.]+p[-+][0-9]+',table)]
  nonzero=[abs(v) for v in values if v]
  assert nonzero and min(nonzero)>float.fromhex('0x1p-80'),'atan stored constant range'
