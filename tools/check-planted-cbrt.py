@@ -3,6 +3,13 @@
 # Copyright (C) 2026 Corey Pennycuff
 """Require cbrt tests and supplemental hash checks to reject planted defects.
 
+Each plant of the reduction, the fast path, the exact midpoint comparison, the
+recognition of exact cubes and the special values must fail testCbrt, which
+holds every corpus result to the reference's bits and the exceptions to those
+of the result.  A fast-path bound that is too small changes no result of the
+corpus; it is planted in check-planted-elem, where testCorrect_rounding_roots
+measures the fast path against its bound.
+
 Stages sources privately. Compile/link errors, crashes and timeouts are errors
 of this instrument, never successful mutation detection.
 """
@@ -17,12 +24,24 @@ SOURCE = Path('src/elementary')
 PLANTS = [
     ('subnormal-normalization', 'e = -1022 - (int)shift;', 'e = -1021 - (int)shift;'),
     ('negative-exponent-decomposition', '    --q;', '    ++q;'),
-    ('residue-factor', '* gmath_cbrt_factor[r];', '* gmath_cbrt_factor[0];'),
+    ('residue-factor', '* gmath_cbrt_factor[r];', '* gmath_cbrt_factor[(r + 1) % 3];'),
     ('seed-linear-coefficient', 's * (1.0 / 3.0 + s *', 's * (1.0 / 2.0 + s *'),
     ('seed-midpoint', '(double)(2 * j + 1) * 0x1p-7', '(double)(j + 1) * 0x1p-7'),
     ('cube-low-tail', 'double cube_low = cube.lo + square.lo * y;', 'double cube_low = 0.0;'),
-    ('newton-denominator', 'residual / ((3.0 * y) * y)', 'residual / ((2.0 * y) * y)'),
-    ('newton-correction-sign', 'double root = y + correction;', 'double root = y - correction;'),
+    ('newton-denominator', 'double inverse = 1.0 / (3.0 * square.hi);', 'double inverse = 1.0 / (2.0 * square.hi);'),
+    ('newton-correction-sign', 'double t = residual * inverse;', 'double t = -residual * inverse;'),
+    ('newton-second-order-dropped', 'v.lo = t - (t * t) * (3.0 * (y * inverse));', 'v.lo = t;'),
+    ('fast-path-trusted', 'if (!gmath_cr_test(v.hi, v.lo, GMATH_CBRT_ERROR * v.hi, &root) && cbrt_above_midpoint(a, root)) {',
+     'if ((void)gmath_cr_test(v.hi, v.lo, GMATH_CBRT_ERROR * v.hi, &root), 0) {'),
+    ('exact-midpoint-reversed', 'rm_mul(rm_mul(t, t), t)) > 0;', 'rm_mul(rm_mul(t, t), t)) < 0;'),
+    ('exact-midpoint-of-wrong-pair', 'rm_uint(2 * k + 1)', 'rm_uint(2 * k - 1)'),
+    ('cube-not-recognized', 'if (((0x9249249249249249ull >> zeros) & 1u) == 0) {', 'if (1) {'),
+    ('cube-exponent-mask', '0x9249249249249249ull >> zeros', '0x9249249249249240ull >> zeros'),
+    ('cube-root-one-newton-step', '  w = w * (4u - o * w * w * w) * 0xaaaaaaabu;\n  w = w * (4u - o * w * w * w) * 0xaaaaaaabu;',
+     '  w = w * (4u - o * w * w * w) * 0xaaaaaaabu;'),
+    ('cube-check-skipped', 'return root * root * root == odd;', 'return 1;'),
+    ('cube-power-of-two-dropped', 'c <<= cbrt_trailing(n) / 3u;', 'c <<= 0;'),
+    ('cube-exponent', '((uint64_t)(int64_t)(q - 18) << 52)', '((uint64_t)(int64_t)(q - 17) << 52)'),
     ('dividend-sign', 'uint64_t sign = xb & GMATH_SIGN_BIT;', 'uint64_t sign = 0;'),
     ('signed-zero', 'if (ax == 0) {\n    return x;', 'if (ax == 0) {\n    return 0.0;'),
     ('infinity', 'return ax == GMATH_INF_BITS ? x : gmath_nan_of(x);', 'return ax == GMATH_INF_BITS ? 0.0 : gmath_nan_of(x);'),
@@ -89,7 +108,7 @@ def main():
             text = text.replace(old, new, 1)
         text = '#include <errno.h>\n#include <fenv.h>\n' + text
         (stage / 'cbrt.c').write_text(text)
-        for header in ('elem_common.h', 'cbrt_table.h'):
+        for header in ('elem_common.h', 'cbrt_table.h', 'cr_driver.h', 'remaining_mp.h'):
             shutil.copyfile(SOURCE / header, stage / header)
         if table_replacement is not None:
             old, new = table_replacement
@@ -166,7 +185,7 @@ def main():
         test_env = dict(run_env, GMATH_CBRT_CORPUS_DIR=str(stage),
                         GMATH_CBRT_MIN_ENTRIES=minimum)
         rc = command([str(control_binary),
-                      '--gtest_filter=Cbrt.CorpusIsWithinOneUlp',
+                      '--gtest_filter=Cbrt.CorpusIsCorrectlyRounded',
                       '--gtest_brief=1'], log, test_env)
         if rc != 1 or diagnostic not in output_tail(log):
             raise RuntimeError('%s corpus defect was not specifically detected (exit %d):\n%s' %

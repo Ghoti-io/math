@@ -28,9 +28,9 @@ Six families:
 
   rounding a defect in a path of the correctly rounded functions, caught by
            testCorrect_rounding or, for the inverse trigonometric functions,
-           testCorrect_rounding_inverse, and for sinh, cosh, tanh, asinh, acosh
-           and atanh testCorrect_rounding_hyperbolic (the planted sources are
-           compiled into it)
+           testCorrect_rounding_inverse, for sinh, cosh, tanh, asinh, acosh
+           and atanh testCorrect_rounding_hyperbolic, and for cbrt and hypot
+           testCorrect_rounding_roots (the planted sources are compiled into it)
 
   oracle   a defect that the accuracy check must catch (Elementary.
            CorpusIsWithinOneUlp): a coefficient or table entry wrong by more
@@ -97,7 +97,10 @@ test that runs the function, however many inputs it has, and is accepted:
     can tell: pow's early exit for |y| >= 2^64 (the same overflow or underflow
     follows from the general path, without the spurious exception it would
     raise), atan2's and hypot's scale limits at 2^500 and 2^300 (conservative: a
-    limit a little farther gives the same bits)
+    limit a little farther gives the same bits), and hypot's exponent gap of 28 moved
+    up (the fast path decides those pairs as well; down, it is planted)
+  - in hypot and cbrt, a fast-path bound larger than it need be: only slower.  So is
+    a square filter of hypot's subnormal path that lets more sums through
   - rows 65 to 127 of the arctangent table, which repeat row 64 and are never
     read: testElementary_tables checks them against row 64
 
@@ -120,15 +123,17 @@ SRC = Path("src/elementary")
 CORPUS = Path("tests/corpus")
 ORACLE_TEST = "Elementary.CorpusIsWithinOneUlp"
 SOURCES = ("elem_common.h", "exp_log.c", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "explog.c", "explog_tables.h", "logbase_constants.h", "atan2.c", "atan2_table.h", "hypot.c", "hypot_table.h", "sqrt_impl.h", "cr_sqrt.h",
-           "trig.c", "trig_tables.h", "trig_kernel_table.h")
+           "trig.c", "trig_tables.h", "trig_kernel_table.h", "cbrt.c", "cbrt_table.h")
 OBJECTS = ("exp_log", "explog", "atan2", "hypot")
 TABLE_TEST = "tests/unit/test_elementary_tables.cpp"
 ROUNDING_TEST = "tests/unit/test_correct_rounding.cpp"
 INVERSE_TEST = "tests/unit/test_correct_rounding_inverse.cpp"
 HYPERBOLIC_TEST = "tests/unit/test_correct_rounding_hyperbolic.cpp"
+ROOTS_TEST = "tests/unit/test_correct_rounding_roots.cpp"
 INCLUDED = {TABLE_TEST: ("atan2.c", "explog.c", "hypot.c"), ROUNDING_TEST: ("exp_log.c",), INVERSE_TEST: ("atan2.c", "trig.c"),
-            HYPERBOLIC_TEST: ("exp_log.c",)}
-PLANTED_OBJECT = {ROUNDING_TEST: "exp_log", INVERSE_TEST: "atan2", HYPERBOLIC_TEST: "exp_log"}  # the file whose public functions the test also calls
+            HYPERBOLIC_TEST: ("exp_log.c",), ROOTS_TEST: ("cbrt.c", "hypot.c")}
+# the files whose public functions the test also calls
+PLANTED_OBJECT = {ROUNDING_TEST: ("exp_log",), INVERSE_TEST: ("atan2",), HYPERBOLIC_TEST: ("exp_log",), ROOTS_TEST: ("cbrt", "hypot")}
 
 failures = []
 lock = threading.Lock()
@@ -286,7 +291,7 @@ def main():
                "explog": ("explog.c", "explog_tables.h", "logbase_constants.h", "elem_common.h"),
                "atan2": ("atan2.c", "atan2_table.h", "cr_driver.h", "cr_constants.h", "remaining_mp.h", "sqrt_impl.h", "hypot_table.h", "elem_common.h",
                          "cr_sqrt.h"),
-               "hypot": ("hypot.c", "hypot_table.h", "sqrt_impl.h", "elem_common.h")}
+               "hypot": ("hypot.c", "hypot_table.h", "sqrt_impl.h", "elem_common.h", "cr_driver.h", "remaining_mp.h")}
 
     def variant(name, patches):
         """stage(), then build the library objects the patches touch (the others are the build's own)
@@ -305,7 +310,9 @@ def main():
                 objs.append(str(d / (o + ".o")))
             else:
                 objs.append(str(obj_dir / (o + ".o")))
-        r = subprocess.run(cxx + ["-o", str(d / "testElementary"), test_obj] + objs + ldflags, capture_output=True, text=True)
+        # hypot's exact path is gmath_hypot_result, in the build's own hypot_n object
+        r = subprocess.run(cxx + ["-o", str(d / "testElementary"), test_obj] + objs + [str(obj_dir / "hypot_n.o")] + ldflags,
+                           capture_output=True, text=True)
         if r.returncode != 0:
             fail("%s: the planted test does not link:\n%s%s" % (name, r.stdout, r.stderr))
             return None
@@ -330,12 +337,15 @@ def main():
         library = []
         if test in PLANTED_OBJECT:
             planted = PLANTED_OBJECT[test]
-            r = subprocess.run(cc + cflags + ["-c", str(d / (planted + ".c")), "-o", str(d / (planted + ".o"))], capture_output=True, text=True)
-            if r.returncode != 0:
-                fail("%s: the planted library does not compile:\n%s" % (name, r.stderr))
-                return None
-            library = [str(d / (planted + ".o"))] + [str(obj_dir / (source.stem + ".o")) for source in sorted(SRC.glob("*.c"))
-                                                if source.stem != planted]
+            for o in planted:
+                r = subprocess.run(cc + cflags + ["-c", str(d / (o + ".c")), "-o", str(d / (o + ".o"))], capture_output=True, text=True)
+                if r.returncode != 0:
+                    fail("%s: the planted library does not compile:\n%s" % (name, r.stderr))
+                    return None
+            library = [str(d / (o + ".o")) for o in planted] + [str(obj_dir / (source.stem + ".o")) for source in sorted(SRC.glob("*.c"))
+                                                                if source.stem not in planted]
+        elif "hypot.c" in INCLUDED[test]:
+            library = [str(obj_dir / "hypot_n.o")]  # hypot's exact path is gmath_hypot_result
         r = subprocess.run(cxx + cxx_include + ["-c", str(d / "test_elementary_tables.cpp"), "-o", str(d / "test_elementary_tables.o")], capture_output=True, text=True)
         if r.returncode != 0:
             fail("%s: the planted table test does not compile:\n%s" % (name, r.stderr))
@@ -436,7 +446,7 @@ def main():
         if d is None:
             return
         r = subprocess.run([str(d / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())
-        failed = sorted(set(re.findall(r"\[\s*FAILED\s*\]\s+CorrectRounding(?:Inverse|Hyperbolic)?\.(\w+)", r.stdout)))
+        failed = sorted(set(re.findall(r"\[\s*FAILED\s*\]\s+CorrectRounding(?:Inverse|Hyperbolic|Roots)?\.(\w+)", r.stdout)))
         if r.returncode == 0:
             fail("%s: %s passed with the defect planted" % (name, Path(test).stem))
         elif not any(w in failed for w in wanted):
@@ -498,15 +508,15 @@ def main():
     expect_test_fails("atan2/octant ignores the sign of x", [(A, "unsigned octant = (unsigned)((xb >> 62) & 2u) | (unsigned)steep;", "unsigned octant = (unsigned)steep;")])
 
     # ----- oracle: hypot -----
-    expect_test_fails("hypot/s0 (the square root) off by 1 per cent", [(H, "double s0 = gmath_sqrt_impl(sf);", "double s0 = 1.01 * gmath_sqrt_impl(sf);")])
+    expect_test_fails("hypot/s0 (the square root) off by 1 per cent", [(H, "double s0 = gmath_sqrt_impl(s1 + lower);", "double s0 = 1.01 * gmath_sqrt_impl(s1 + lower);")])
     expect_test_fails("hypot/lower part dropped", [(H, "double lower = (2.0 * (ah * al + bh * bl) + (al * al + bl * bl)) + lead.lo;", "double lower = (2.0 * (ah * al + bh * bl)) + lead.lo;")])
     expect_test_fails("hypot/cross terms dropped", [(H, "double lower = (2.0 * (ah * al + bh * bl) + (al * al + bl * bl)) + lead.lo;", "double lower = ((al * al + bl * bl)) + lead.lo;")])
     expect_test_fails("hypot/lead.lo dropped", [(H, "double lower = (2.0 * (ah * al + bh * bl) + (al * al + bl * bl)) + lead.lo;", "double lower = (2.0 * (ah * al + bh * bl) + (al * al + bl * bl));")])
     expect_test_fails("hypot/c cut at 27 bits", [define_patch(H, "GMATH_HYPOT_LOW27", "0x3ffffffull")])
-    expect_test_fails("hypot/b negligible below 2^-19", [(H, "if (abits - bbits >= ((uint64_t)28 << 52) || bbits == 0) {", "if (abits - bbits >= ((uint64_t)20 << 52) || bbits == 0) {")])
+    expect_test_fails("hypot/b negligible below 2^-19", [(H, "if (abits - bbits >= ((uint64_t)28 << 52)) {", "if (abits - bbits >= ((uint64_t)20 << 52)) {")])
     expect_test_fails("hypot/scale limit 2^1000", [define_patch(H, "GMATH_HYPOT_LIMIT", "0x1p1000")])
-    expect_test_fails("hypot/residual without the lower part", [(H, "double resid = (s1 - c * c) + lower;", "double resid = (s1 - c * c);")])
-    expect_test_fails("hypot/correction denominator c alone", [(H, "double h = c + resid / (c + s0);", "double h = c + resid / (c + c);")])
+    expect_test_fails("hypot/residual without the lower part", [(H, "double resid = (s1 - v.hi * v.hi) + lower;", "double resid = (s1 - v.hi * v.hi);")])
+    expect_test_fails("hypot/correction denominator c alone", [(H, "v.lo = resid / (v.hi + s0);", "v.lo = resid / (v.hi + v.hi);")])
 
     # ----- special: exp, log, pow, atan2, hypot branches -----
     sp = lambda name, patches, *tests: expect_test_fails(name, patches, wanted=tests)
@@ -545,8 +555,11 @@ def main():
     sp("special/atan2(y, -inf) is 0", [(A, "  /* ax is infinite, y finite and nonzero */\n  return gmath_double(xneg ? (gmath_bits(GMATH_PI_HI) | ys) : ys);\n}", "  /* ax is infinite, y finite and nonzero */\n  return gmath_double(ys);\n}")], "Elementary.Atan2QuadrantsAndSignedZeros", ORACLE_TEST)
     sp("special/atan2(NaN, y) is not quiet", [(A, "    return gmath_nan_of(ax > GMATH_INF_BITS ? x : y);", "    return ax > GMATH_INF_BITS ? x : y;")], "Elementary.Atan2QuadrantsAndSignedZeros", "Elementary.NonFiniteArgumentsGiveTheSameQuietNan", ORACLE_TEST)
     sp("special/hypot(inf, NaN) is NaN", [(H, "    if (xb == GMATH_INF_BITS || yb == GMATH_INF_BITS) {\n      return gmath_double(GMATH_INF_BITS);\n    }\n", "")], "Elementary.HypotSpecialValues", ORACLE_TEST)
-    sp("special/hypot(x, 0) loses x", [(H, "|| bbits == 0) {\n    return a;", "|| bbits == 0) {\n    return b;")], "Elementary.HypotSpecialValues", ORACLE_TEST)
-    sp("special/hypot overflow is silent", [(H, "  return unscale == 1.0 ? h : h * unscale;", "  return unscale == 1.0 ? h : (h * unscale > 1.7976931348623157e308 ? 1.7976931348623157e308 : h * unscale);")], "Elementary.HypotSpecialValues", ORACLE_TEST)
+    sp("special/hypot(x, 0) loses x", [(H, "  if (bbits == 0) {\n    return a;", "  if (bbits == 0) {\n    return gmath_double(bbits);")], "Elementary.HypotSpecialValues", ORACLE_TEST)
+    sp("special/hypot overflow is silent", [(H, "  return unscale == 1.0 ? result : result * unscale;", "  return unscale == 1.0 ? result : (result * unscale > 1.7976931348623157e308 ? 1.7976931348623157e308 : result * unscale);")], "Elementary.HypotSpecialValues", ORACLE_TEST)
+    sp("special/hypot across the gap raises nothing", [(H, "    return gmath_cr_tiny(a);", "    return a;")], "Elementary.HypotSpecialValues")
+    sp("special/hypot subnormal result without underflow", [(H, "  if (bits < 0x0010000000000000ull) {\n    (void)gmath_underflow(0);\n  }\n  return gmath_double(bits);", "  return gmath_double(bits);")], "Elementary.HypotSpecialValues")
+    sp("special/hypot exact subnormal result raises inexact", [(H, "  if (hypot_maybe_square(abits, bbits) || !hypot_units(abits, bbits, &bits)) {", "  if (!hypot_units(abits, bbits, &bits)) {")], "Elementary.HypotSpecialValues")
 
     # ----- correct rounding: the two paths of exp_log.c -----
     X = "exp_log.c"
@@ -795,6 +808,40 @@ def main():
             fail("control: testCorrect_rounding_inverse fails on the unplanted copy:\n%s" % r.stdout[-1500:])
         else:
             print("  ok   control: the unplanted copy passes testCorrect_rounding_inverse")
+    # ----- rounding: cbrt and hypot, caught by testCorrect_rounding_roots -----
+    RT = lambda name, fname, old, new, *tests: expect_rounding_test_fails(name, [(fname, old, new)], *tests, test=ROOTS_TEST)
+    C = "cbrt.c"
+    cbrt_path, cbrt_bound, cbrt_cubes = "CbrtCorpusBitForBitThroughEachPath", "CbrtFastPathWithinHalfItsBound", "CbrtOfEveryExactCube"
+    hypot_path, hypot_bound, hypot_ties = "HypotCorpusBitForBitThroughEachPath", "HypotFastPathWithinHalfItsBound", "HypotTiesAreDecidedExactly"
+    hypot_flags = "HypotExceptionsFollowTheResult"
+    RT("roots/cbrt bound 2^-100", C, "#define GMATH_CBRT_ERROR 0x1p-80", "#define GMATH_CBRT_ERROR 0x1p-100", cbrt_bound)
+    RT("roots/cbrt fast path trusted", C, "if (!gmath_cr_test(v.hi, v.lo, GMATH_CBRT_ERROR * v.hi, &root) && cbrt_above_midpoint(a, root)) {",
+       "if ((void)gmath_cr_test(v.hi, v.lo, GMATH_CBRT_ERROR * v.hi, &root), 0) {", cbrt_path)
+    RT("roots/cbrt second-order term dropped", C, "v.lo = t - (t * t) * (3.0 * (y * inverse));", "v.lo = t;", cbrt_path, cbrt_bound)
+    RT("roots/cbrt midpoint comparison reversed", C, "rm_mul(rm_mul(t, t), t)) > 0;", "rm_mul(rm_mul(t, t), t)) < 0;", cbrt_path, "CbrtMidpointCubesAreNeverDoubles")
+    RT("roots/cbrt cubes not recognized", C, "if (((0x9249249249249249ull >> zeros) & 1u) == 0) {", "if (1) {", cbrt_cubes)
+    RT("roots/cbrt cube check skipped", C, "return root * root * root == odd;", "return 1;", cbrt_path, cbrt_cubes)
+    RT("roots/cbrt cube's power of two dropped", C, "c <<= cbrt_trailing(n) / 3u;", "c <<= 0;", cbrt_path, cbrt_cubes)
+    RT("roots/hypot bound 2^-90", H, "#define GMATH_HYPOT_ERROR 0x1p-73", "#define GMATH_HYPOT_ERROR 0x1p-90", hypot_bound)
+    RT("roots/hypot unit bound 2^-40", H, "#define GMATH_HYPOT_UNIT_ERROR 0x1p-21", "#define GMATH_HYPOT_UNIT_ERROR 0x1p-40", hypot_bound)
+    RT("roots/hypot fast path trusted", H, "if (v.lo != 0 && !gmath_cr_test(v.hi, v.lo, GMATH_HYPOT_ERROR * v.hi, &result)) {",
+       "if (v.lo != 0 && ((void)gmath_cr_test(v.hi, v.lo, GMATH_HYPOT_ERROR * v.hi, &result), 0)) {", hypot_path, hypot_ties)
+    RT("roots/hypot units fast path trusted", H, "  if (!gmath_cr_test(t.hi, t.lo + n.lo, GMATH_HYPOT_UNIT_ERROR, &r)) {\n    return 0;",
+       "  if ((void)gmath_cr_test(t.hi, t.lo + n.lo, GMATH_HYPOT_UNIT_ERROR, &r), 0) {\n    return 0;", hypot_path)
+    RT("roots/hypot units not rounded at 1", H, "gmath_fast_two_sum(n.hi < 0x1p52 ? 0x1p52 : 0.0, n.hi);", "gmath_fast_two_sum(0.0, n.hi);", hypot_path)
+    RT("roots/hypot exact path of one leg", H, "  (void)gmath_hypot_add(&sum, b);\n", "  (void)gmath_hypot_add(&sum, 0.0 * b);\n", hypot_path)
+    RT("roots/hypot exact path overflow silent", H, "    return gmath_bits(result) == GMATH_INF_BITS ? gmath_overflow(0) : result;", "    return result;", hypot_flags)
+    RT("roots/hypot exact subnormal results inexact", H, "  if (hypot_maybe_square(abits, bbits) || !hypot_units(abits, bbits, &bits)) {",
+       "  if (!hypot_units(abits, bbits, &bits)) {", hypot_flags)
+    RT("roots/hypot square filter modulo 63 wrong", H, "#define GMATH_HYPOT_SQUARES63 0x0402483012450293ull", "#define GMATH_HYPOT_SQUARES63 0x0402483012450292ull", hypot_flags)
+    RT("roots/hypot inexact normal result from the exact path", H, "      return gmath_cr_tiny(gmath_double(bits)); /* normal: inexact */", "      return gmath_double(bits);", "HypotSubnormalLegsTakingTheExactPath")
+    otc = table_variant("roots-control", [], ROOTS_TEST)
+    if otc is not None:
+        r = subprocess.run([str(otc / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())
+        if r.returncode != 0:
+            fail("control: testCorrect_rounding_roots fails on the unplanted copy:\n%s" % r.stdout[-1500:])
+        else:
+            print("  ok   control: the unplanted copy passes testCorrect_rounding_roots")
     rtc = table_variant("rounding-control", [], ROUNDING_TEST)
     if rtc is not None:
         r = subprocess.run([str(rtc / "testElementaryTables"), "--gtest_brief=1"], capture_output=True, text=True, env=run_env())

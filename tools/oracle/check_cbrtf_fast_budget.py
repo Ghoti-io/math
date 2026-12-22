@@ -3,6 +3,9 @@
 # Copyright (C) 2026 Corey Pennycuff
 """Source-linked all-mode seed-to-old-kernel bound, using exact rational arithmetic.
 
+The old kernel is fc_double in float_cbrt.c: the Double cube root gmath_cbrt had before
+it was correctly rounded, kept for the Float function operation for operation.
+
 Applicability guards bind the modeled C expressions; this is not a C verifier.
 No runtime output or existing kernel supplies independent reference answers.
 """
@@ -15,9 +18,9 @@ from pathlib import Path
 import re
 import struct
 ROOT=Path(__file__).resolve().parents[2]
-FLOAT_SOURCE='a93dd281ffb84f83ccd1fc631024d88e46d224bf26d5172a2845949a05c499ed'
-OLD={'double': '301e75643ffb684a7db8059905e0692624154e26e4a41e132f1e931210945841', 'helpers': '1c5133eec6e6d4c8016779f9575e84c45d212d3b8ffc94fa36f6cbf7d0596992', 'table': '20f5db307c5e0008ecd8bed2165ab6652ccbfe21eb00278877515703ea5920b7'}
-MODELS={'fc_word': '7bdb37aadc962939eff24510a7834f1f5cecaa348652a64710ad28c376a318cf', 'fc_value': '30ba48ee242cc51328ab025d555e7704e63b59153eeeebd103e7186c50926d94', 'fc_exact_power': '472dd92d57a04eb9b74164218d17244c579ae1def1b90306502293a81ea1e119', 'fc_seed': '137f4ea992b3609b2b31ea3e09b7af6e2fee58cd71e7b56183a2f2ba978dbc96', 'fc_ix': 'aed1c467155167b5860703d1d3072965f3624552acb265fb40254c0e14d6d146', 'gmath_cbrtf': 'b313d8a3b8af073efba8b734b16fc1ab3200d7a3513aad93c9a01726634d2862'}
+FLOAT_SOURCE='e0264392c6d93c78a496088319c643ca0e3306779e96c2201182a898837320a8'
+OLD={'helpers': '1c5133eec6e6d4c8016779f9575e84c45d212d3b8ffc94fa36f6cbf7d0596992', 'table': '20f5db307c5e0008ecd8bed2165ab6652ccbfe21eb00278877515703ea5920b7'}
+MODELS={'fc_word': '7bdb37aadc962939eff24510a7834f1f5cecaa348652a64710ad28c376a318cf', 'fc_value': '30ba48ee242cc51328ab025d555e7704e63b59153eeeebd103e7186c50926d94', 'fc_exact_power': '472dd92d57a04eb9b74164218d17244c579ae1def1b90306502293a81ea1e119', 'fc_seed': '137f4ea992b3609b2b31ea3e09b7af6e2fee58cd71e7b56183a2f2ba978dbc96', 'fc_ix': 'aed1c467155167b5860703d1d3072965f3624552acb265fb40254c0e14d6d146', 'gmath_cbrtf': '972cbc1f4f9c00a09ee256829e3860f0208bc2b32521b4e8716c8e48c0d6b3be', 'fc_double': '9eb35327c36d571c7b286cd3bdc1f53dd1b26303233b673cb751e7d1b44c472f'}
 
 def function(source,name):
     m=re.search(r'\b'+name+r'\([^;{}]*\)\s*\{',source)
@@ -122,9 +125,9 @@ def certify_root(v,x):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,default=ROOT/'src/elementary/float_cbrt.c')
-    p.add_argument('--double-source',type=Path,default=ROOT/'src/elementary/cbrt.c');p.add_argument('--helpers',type=Path,default=ROOT/'src/elementary/elem_common.h');p.add_argument('--table',type=Path,default=ROOT/'src/elementary/cbrt_table.h');a=p.parse_args()
-    assert set(OLD)=={'double','helpers','table'}, 'incomplete old source models'
-    assert set(MODELS)=={'fc_word','fc_value','fc_exact_power','fc_seed','fc_ix','gmath_cbrtf'}, 'incomplete Float operation models'
+    p.add_argument('--helpers',type=Path,default=ROOT/'src/elementary/elem_common.h');p.add_argument('--table',type=Path,default=ROOT/'src/elementary/cbrt_table.h');a=p.parse_args()
+    assert set(OLD)=={'helpers','table'}, 'incomplete old source models'
+    assert set(MODELS)=={'fc_word','fc_value','fc_exact_power','fc_seed','fc_ix','gmath_cbrtf','fc_double'}, 'incomplete Float operation models'
     source=a.source.read_text();seed=function(source,'fc_seed');body=function(source,'gmath_cbrtf')
     pairs=re.findall(r'(-?[0-9]+)\.0/([0-9]+)\.0',seed)
     assert len(pairs)==3,'modeled cubic coefficients missing'
@@ -154,7 +157,7 @@ def main():
         assert low<=exact<=high and not((exact==low or exact==high) and w&1),'reciprocal table constant is not nearest'
         certify_root(root,midpoint)
     for r,v in enumerate(hexes[128:]):certify_root(constant(v),F(1<<r))
-    for name,path in [('double',a.double_source),('helpers',a.helpers),('table',a.table)]:
+    for name,path in [('helpers',a.helpers),('table',a.table)]:
         assert hashlib.sha256(path.read_bytes()).hexdigest()==OLD[name],'old '+name+' source model changed'
     for name,wanted in MODELS.items():assert digest(function(source,name))==wanted,'Float source operation model changed: '+name
     assert hashlib.sha256(a.source.read_bytes()).hexdigest()==FLOAT_SOURCE,'complete Float translation unit changed'

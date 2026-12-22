@@ -48,7 +48,8 @@ Valid calls add no flags. NaNs/domain errors, optional NULL quotient output
 and preserved caller state have explicit contracts in `basic.h`.
 
 `gmath_cbrtf(float)` supplies the Float cube root with a guarded cubic seed
-and unchanged own Double fallback: one Float ULP under nearest, canonical raw
+and a Double fallback of its own (the Double kernel `gmath_cbrt` had before it
+was correctly rounded, so the Float bits did not change): one Float ULP under nearest, canonical raw
 NaNs, exact signed
 zeros/infinities and exact binary powers with exponents divisible by three.
 Every other finite nonzero input requires inexact, including other exact cubes.
@@ -57,13 +58,12 @@ General correct rounding and directed numerical accuracy are not promised.
 
 `gmath_sin`, `gmath_cos`, `gmath_tan`, `gmath_exp`, `gmath_expm1`, `gmath_log`, `gmath_log1p`,
 `gmath_log2`, `gmath_log10`, `gmath_pow`, `gmath_asin`, `gmath_acos`, `gmath_atan`, `gmath_atan2`,
-`gmath_sinh`, `gmath_cosh`, `gmath_tanh`, `gmath_asinh`, `gmath_acosh` and `gmath_atanh` on `double`
-(`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest
+`gmath_sinh`, `gmath_cosh`, `gmath_tanh`, `gmath_asinh`, `gmath_acosh`, `gmath_atanh`, `gmath_cbrt`
+and `gmath_hypot` on `double` (`ghoti.io/math/elementary.h`) are correctly rounded: the double nearest
 to the exact value, ties to even (`documentation/design.md` says what that rests on, and
 which step is not proven for `expm1`, `log10`, `pow` and `atan2`, and for `sin`, `cos`, `tan`,
-`acos`, `atan`, `cosh`, `tanh`, `acosh` and `atanh` in part of their range). `gmath_hypot` is within 1 ulp of the
-true value (measured at most 0.56 ulp, apart from results in the subnormal range,
-which are rounded twice and are within 0.75). All give the same bits on every target, using
+`acos`, `atan`, `cosh`, `tanh`, `acosh` and `atanh` in part of their range; for `cbrt` and
+`hypot` every argument is decided), the subnormal results included. All give the same bits on every target, using
 IEEE operations in a fixed order and integer arithmetic, with the special values and exceptions
 of C99 Annex F.
 
@@ -98,8 +98,14 @@ tininess after rounding, as documented in `basic.h` and `documentation/design.md
   error bound, a rounding test and a 256-bit evaluation, as for `exp`. An `atan2` whose quotient
   is tiny is decided from the exact quotient.
 * `hypot`: the squares as exact sums, the correctly rounded `gmath_sqrt` of their sum and one
-  correction from the exact residual, so there is no host `sqrt`, and no spurious overflow or
-  underflow.
+  correction from the exact residual, with a proven error bound and a rounding test, so there is
+  no host `sqrt`, and no spurious overflow or underflow. The pairs the test cannot decide, and
+  every pair whose value is a midpoint, are rounded in integers from the exact sum of the squares
+  (`gmath_hypot_n`'s).
+* `cbrt`: a cubic seed at one of 64 midpoints and a second-order Newton correction from a
+  compensated cube residual, with a proven error bound and a rounding test; exact cubes are
+  recognized in integers, and an argument the test cannot decide is compared exactly with the
+  cube of the midpoint in doubt, which it never equals.
 * `sqrt`: see `documentation/design.md`; the portable method is Newton's iteration from a table
   start, the estimate of Markstein's with an exact residual, and a last exact test of the residual
   that makes the rounding right.
@@ -136,13 +142,14 @@ have a one-ulp contract under round-to-nearest; finite overflow and inexact
 underflow raise the corresponding IEEE exceptions. Signed zeros both return
 1, infinities return infinity or zero without exceptions, and NaNs are canonical.
 
-`gmath_cbrt` computes the real cube root for either sign, within one ulp under
-round-to-nearest. It normalizes even subnormal arguments with integer bits,
+`gmath_cbrt` computes the real cube root for either sign, correctly rounded
+under round-to-nearest. It normalizes even subnormal arguments with integer bits,
 uses a midpoint binomial seed and a compensated cube-residual Newton correction,
-and scales the normal result exactly. Signed zeros and infinities preserve
-their bits; NaNs are canonical. Finite arguments cannot overflow or underflow.
-Binary cube powers are exact without exceptions; other exact cubes may raise
-inexact. errno, incoming exception flags and the rounding mode are preserved.
+decides the rounding exactly where its error bound cannot, and scales the normal
+result exactly. Signed zeros and infinities preserve their bits; NaNs are
+canonical. Finite arguments cannot overflow or underflow. Exact cubes are exact
+without exceptions; every other finite nonzero argument raises inexact. errno,
+incoming exception flags and the rounding mode are preserved.
 
 Binary32 basic operations now include `gmath_sqrtf`, `gmath_floorf`,
 `gmath_ceilf`, `gmath_truncf`, `gmath_roundf`, `gmath_rintf`, `gmath_fabsf` and

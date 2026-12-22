@@ -20,7 +20,9 @@
 
 /**
  * @file Float cube root with conservative result-preserving seed admission.
- * The old Double kernel remains the fallback. See documentation/design.md.
+ * The fallback is a Double kernel of its own (fc_double): the one gmath_cbrt had
+ * before it rounded correctly, so that no Float result moves in any rounding
+ * mode. See documentation/design.md.
  */
 #include "elem_common.h"
 #include <ghoti.io/math/elementary.h>
@@ -48,7 +50,7 @@ static int fc_exact_power(uint32_t a) {
   }
   return exponent%3==0;
 }
-/* Identical midpoint expression to the unchanged Double kernel. */
+/* The normalized cube root of sig*2^(r-23), within 2^-32 of itself. */
 static inline double fc_seed(uint32_t sig,int r) {
   uint64_t fraction=(uint64_t)(sig&0x007fffffu)<<29;
   unsigned j=(sig&0x007fffffu)>>17;
@@ -58,9 +60,33 @@ static inline double fc_seed(uint32_t sig,int r) {
   double polynomial=1.0+s*(1.0/3.0+s*(-1.0/9.0+s*(5.0/81.0)));
   return (gmath_cbrt_seed[j][1]*polynomial)*gmath_cbrt_factor[r];
 }
+/* The cube root of a widened nonzero finite Float, within 0.502 Double ULP under
+ * nearest: the seed, one Newton correction from a compensated cube residual, and
+ * exact scaling. Binary powers with exponent divisible by three are exact and
+ * raise nothing. */
+static double fc_double(double x) {
+  uint64_t xb=gmath_bits(x), ax=xb&GMATH_ABS_MASK, sign=xb&GMATH_SIGN_BIT;
+  int e=(int)(ax>>52)-1023;
+  uint64_t fraction=ax&UINT64_C(0x000fffffffffffff);
+  int q=e/3, r=e-3*q;
+  if (r<0) {
+    r+=3;
+    --q;
+  }
+  if (!fraction&&r==0) return gmath_double(((uint64_t)(q+1023)<<52)|sign);
+  double y=fc_seed(0x00800000u|(uint32_t)(fraction>>29),r);
+  double a=gmath_double(((uint64_t)(1023+r)<<52)|fraction);
+  gmath_pair square=gmath_two_sqr(y);
+  gmath_pair cube=gmath_two_prod(square.hi,y);
+  double cube_low=cube.lo+square.lo*y;
+  /* a and cube.hi are close, so their subtraction is exact by Sterbenz. */
+  double residual=(a-cube.hi)-cube_low;
+  double root=y+residual/((3.0*y)*y);
+  return gmath_double((gmath_bits(root)+((uint64_t)(int64_t)q << 52))|sign);
+}
 /* Performance-only prefilter for non-power exact dyadic cubes. For each odd
  * n=3..255, normalize n^3 to a 24-bit significand and mark its top12 fraction
- * bits. False positives merely use the old kernel; correctness does not rely
+ * bits. False positives merely use fc_double; correctness does not rely
  * on this mask. tools/oracle/check_cbrtf_fast_budget.py reconstructs all bits.
  */
 static const uint64_t fc_cube_mask[64]={
@@ -92,7 +118,7 @@ float gmath_cbrtf(float x) {
   if (!a||a==0x7f800000u) return fc_value(word);
   /* Preserve the previous subnormal path; seed setup costs more here. */
   if (a<0x00800000u) {
-    float result=(float)gmath_cbrt((double)x);
+    float result=(float)fc_double((double)x);
     if (!fc_exact_power(a)) fc_ix();
     return result;
   }
@@ -101,12 +127,12 @@ float gmath_cbrtf(float x) {
   if (!fraction&&e%3==0) return fc_value((word&0x80000000u)|((uint32_t)(e/3+127)<<23));
   float result;
   unsigned index=fraction>>11;
-  if (fraction&&((fc_cube_mask[index>>6]>>(index&63u))&1u)) result=(float)gmath_cbrt((double)x);
+  if (fraction&&((fc_cube_mask[index>>6]>>(index&63u))&1u)) result=(float)fc_double((double)x);
   else {
     int q=e/3,r=e-3*q;if (r<0) {r+=3;--q;}
     double seed=fc_seed(0x00800000u|fraction,r);uint64_t bits=gmath_bits(seed);
     /* Thresholds repeat every half Float ULP: grid points and midpoints.
-     * The actual old Double result is within2^-29 of this normalized seed in
+     * The fc_double result is within 2^-29 of this normalized seed in
      * every mode. Reject the 2^23-word band at either end, plus binade edges.
      */
     uint64_t residue=bits&UINT64_C(0x0fffffff);
@@ -114,7 +140,7 @@ float gmath_cbrtf(float x) {
         residue>UINT64_C(0x00800000)&&residue<UINT64_C(0x0f800000)) {
       double scaled=gmath_double((bits+((uint64_t)(int64_t)q<<52))|((uint64_t)(word&0x80000000u)<<32));
       result=(float)scaled;
-    } else result=(float)gmath_cbrt((double)x);
+    } else result=(float)fc_double((double)x);
   }
   fc_ix();return result;
 }

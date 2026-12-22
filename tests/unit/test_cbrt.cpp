@@ -77,14 +77,23 @@ Policy ExpectedPolicy(uint64_t word) {
   if (magnitude == 0 || magnitude == kInf) {
     return {0, 0};
   }
-  // This exact host decomposition independently identifies all binary cubes,
-  // including subnormal inputs, before the floating environment is cleared.
+  // An exact cube c^3 2^(3q) has an exact root and raises nothing; every other
+  // finite nonzero argument raises inexact.  Identified here in integers: the
+  // input is odd 2^e, and the odd part (below 2^53) is a cube of an odd c below
+  // 2^18 with 3 | e.  The host root only proposes c; the product decides.
   int exponent;
   double fraction = std::frexp(Value(magnitude), &exponent);
-  if (fraction == 0.5 && (exponent - 1) % 3 == 0) {
+  uint64_t odd = (uint64_t)std::ldexp(fraction, 53);
+  exponent -= 53;
+  while ((odd & 1) == 0) {
+    odd >>= 1;
+    ++exponent;
+  }
+  uint64_t c = (uint64_t)std::llround(std::cbrt((double)odd));
+  if (((exponent % 3) + 3) % 3 == 0 && c * c * c == odd) {
     return {0, 0};
   }
-  return {0, FE_INEXACT};
+  return {FE_INEXACT, FE_INEXACT};
 }
 
 double CheckCall(
@@ -211,7 +220,7 @@ double UlpError(double got, const Entry & entry) {
 
 } // namespace
 
-TEST(Cbrt, CorpusIsWithinOneUlp) {
+TEST(Cbrt, CorpusIsCorrectlyRounded) {
   Environment saved;
   ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
   double worst = 0;
@@ -220,10 +229,9 @@ TEST(Cbrt, CorpusIsWithinOneUlp) {
   for (const Entry & entry : Load()) {
     double result = CheckCall(entry.x);
     double error = UlpError(result, entry);
-    EXPECT_LE(error, 1.0) << "cbrt input " << std::hex << entry.x;
-    // Regression margin above 0.49999902 ulp observed in the independent
-    // 116072-input seed1793071801/count100000 reference sample.
-    EXPECT_LE(error, 0.51) << "cbrt regression input " << std::hex << entry.x;
+    // Correctly rounded: the reference's bits, which are within half an ulp.
+    EXPECT_EQ(Bits(result), entry.result) << "cbrt input " << std::hex << entry.x;
+    EXPECT_LE(error, 0.5) << "cbrt input " << std::hex << entry.x;
     if (error > worst) {
       worst = error;
       worst_input = entry.x;

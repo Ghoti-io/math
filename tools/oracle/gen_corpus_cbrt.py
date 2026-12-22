@@ -263,6 +263,52 @@ def inputs(seed, count, fresh):
         else:
             raw = rng.randrange(1, INF)
             add_raw(raw | (SIGN if rng.getrandbits(1) else 0))
+    # The families below draw after the random population, which keeps it as it was.
+    # Exact cubes c^3 2^(3q) with odd c of every length up to 2^17.66 (cubes below 2^53),
+    # scaled into the subnormal range and to both extremes, and their neighbors: the
+    # arguments the exact-cube step recognizes, and the ones next to them it must not.
+    for _ in range(32 if fresh else 384):
+        c = rng.randrange(1, 238606, 2)
+        q = rng.choice((rng.randrange(-358, 342), rng.randrange(-358, -338), rng.randrange(330, 342)))
+        try:
+            signed_near(float(Fraction(c ** 3) * Fraction(2) ** (3 * q)))
+        except OverflowError:
+            pass
+    # Roots closest to a midpoint, found by a modular argument rather than sampled.  The
+    # root of x is near the midpoint M 2^-54 2^q (odd 54-bit M) when x 2^-3q is near M^3
+    # 2^-162, that is when M^3 is near a multiple of the grid G of a 53-bit x.  Take
+    # M = 2^53 + t, t odd: M^3 = 2^159 + 3 2^106 t + h(t), h(t) = 3 2^53 t^2 + t^3, G = 2^107
+    # (for M^3 < 2^160), and 3 2^106 t is 2^106 modulo G.  So M^3 is near a multiple of
+    # G when h(t) is near an odd multiple K 2^106; h is smooth, so for each K the odd t
+    # each side of the real solution is the nearest there is, within h'(t) of it: below
+    # 2^-26.4 G for t < 2^27, a root within about 2^-27 ulp of its midpoint, where the fast
+    # bound no longer decides.  M = 2^54 - t is the same with G = 2^109 and h(t) = 3 2^54
+    # t^2 - t^3.  Every odd K below 2^8, for both forms (a sample when fresh), each M at
+    # random scales 2^3q, subnormal x included (which rounds the cube further).
+    for form in (0, 1):
+        for big_k in range(1, 256, 2):
+            if fresh and rng.randrange(8):
+                continue
+            shift = 106 if form == 0 else 108
+            target = big_k << shift
+            lo, hi = 0, 1 << 52
+            while hi - lo > 1:
+                t = (lo + hi) // 2
+                h = 3 * (t * t << 53) + t ** 3 if form == 0 else 3 * (t * t << 54) - t ** 3
+                if h <= target:
+                    lo = t
+                else:
+                    hi = t
+            odd = lo if lo & 1 else lo - 1
+            for t in (odd, odd + 2):
+                m = (1 << 53) + t if form == 0 else (1 << 54) - t
+                q = rng.choice((rng.randrange(-300, 300), rng.randrange(-358, -341), rng.randrange(330, 342)))
+                try:
+                    x = float(Fraction(m) ** 3 * Fraction(2) ** (3 * q - 162))
+                except OverflowError:
+                    continue
+                add(x)
+                add(-x)
     return words
 
 

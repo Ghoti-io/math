@@ -26,7 +26,11 @@ def build(source,label):
 def main():
     source=Path('src/elementary/float_cbrt.c').read_text()
     if build(source,'control')!=(0,0): raise RuntimeError('valid source control failed')
-    plants=[('returninput','float result=(float)gmath_cbrt((double)x);','float result=x;'),
+    plants=[('returninput','float result=(float)fc_double((double)x);','float result=x;'),
+      ('double-kernel-denominator','double root=y+residual/((3.0*y)*y);','double root=y+residual/((2.0*y)*y);'),
+      ('double-kernel-correction-dropped','double root=y+residual/((3.0*y)*y);','double root=y+0.0*residual;'),
+      ('double-kernel-cube-low-dropped','double cube_low=cube.lo+square.lo*y;','double cube_low=0.0;'),
+      ('double-kernel-exponent','gmath_double((gmath_bits(root)+((uint64_t)(int64_t)q << 52))|sign)','gmath_double((gmath_bits(root)+((uint64_t)(int64_t)(q+1) << 52))|sign)'),
       ('sign','fc_ix();return result;','fc_ix();return -result;'),
       ('zero-sign','return fc_value(word);','return fc_value(a);'),
       ('NaN-payload','return fc_value(0x7fc00000u);','return fc_value(word|0x00400000u);'),

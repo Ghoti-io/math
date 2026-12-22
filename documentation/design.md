@@ -659,16 +659,83 @@ multiprecision `sinh`, `acosh y` as `asinh sqrt(y^2 - 1)` and `cosh(acosh y) - 1
 failing on planted defects in each path and in each arm, and `check-hyperbolic` and
 `check-inverse-hyperbolic` on defects of each special value and exception.
 
-## hypot
+## hypot: correctly rounded
 
-`src/elementary/hypot.c`. With `a >= b` scaled by a power of two when `a` is outside `[2^-300,
-2^300]`, `a^2 + b^2` is formed as an exact sum of products (`a = ah + al` with `ah` of 26 bits),
-`s0` is `gmath_sqrt` of its rounded value (correctly rounded, so `sqrt(S)` to `2^-53`), `c` is `s0`
-with 26 bits so that `c^2` is exact, and `h = c + (S - c^2)/(c + s0)`, which is `sqrt` to better than
-`2^-60`. The result is within 0.5 ulp. If `b < 2^-27 a`, `a` is the result. An infinity beats a
-NaN, as C99 F.9.4.3 says. There is no spurious overflow (the scale) or underflow. Story 4 computed
-the square root here from a table and two Newton steps; story 4a replaced that by the library's own
-`gmath_sqrt` (below), and `hypot` is faster by about a quarter on a target with the instruction (4.6 ns against 6.3, 6.0 against 8.3, 4.5 against 6.2).
+`src/elementary/hypot.c`. `gmath_hypot` is correctly rounded: the double nearest to
+`sqrt(x^2 + y^2)`, ties to even, for every pair, the subnormal results included (rounded
+once), the same bits on every target, and the bits of `gmath_hypot_n` of the two values
+(`testCorrect_rounding_roots` compares them over random pairs).
+
+**Fast path.** With `a >= b > 0` scaled by `2^-600` or `2^600` when `a` is outside
+`[2^-300, 2^300]` (so that the squares and their low parts are normal; the one rounding
+that can overflow is the last multiplication back), `a^2 + b^2 = S` is formed as an exact
+sum of products (`a = ah + al` with `ah` of 26 bits): `s1 + lead.lo` is `ah^2 + bh^2`
+exactly, and the rest, `lower`, rounds by `2^-77 S` in each of three sums of terms below
+`2^-24 S`. `s0 = gmath_sqrt(s1 + lower)` is within `1.6u` of `sqrt(S)` (`u = 2^-53`); `c`
+is `s0` with 26 bits, so `c^2` is exact; `R = (s1 - c^2) + lower` is `S - c^2` within
+`2^-75 S` (the difference is exact by Sterbenz); and `d = R/(c + s0)`, since
+`sqrt(S) = c + R/(c + sqrt(S))` exactly. The error of `R` gives `2^-76 sqrt(S)`, the
+denominator and the division `2^-76.5 sqrt(S)` on a `d` below `2^-25 sqrt(S)`: in all
+`c + d` is within `2^-75.2 sqrt(S)`. The pair is not normalized, and `gmath_cr_test`'s
+sums `d -+ e` round by up to `2^-78 c`, for about `2^-75.0`. The bound used is `2^-73`,
+four times that. Over 200,000 random pairs spread over the exponents and their gaps, and
+the corpus, the worst error is 0.107 of the bound; one random pair in 182,913 was left
+undecided, about the one in `2^20` the bound predicts. A `d` of 0 returns `c` at once:
+`c` has 26 bits and lies far from every midpoint, and the value is within the bound of it.
+
+**Exact decision.** A pair the test does not decide, and every pair whose value is the
+midpoint of two doubles (Pythagorean triples make such pairs: `sqrt(S)` has 54 bits),
+takes the exact sum of the squares of `gmath_hypot_add` and its square root rounded once
+in integers (`gmath_hypot_result`, below), which decides every pair, ties included. It
+raises nothing itself; an infinite result raises overflow and inexact.
+
+**Two subnormal legs** are integers `A >= B` in units of `2^-1074`, and so is the result to
+be rounded to: `R` below `2^52.5`, whose bits are a subnormal number's or, from `2^52`, a
+normal one's in the lowest binade, where the spacing is 1 too. `A` and `B` are taken as
+the doubles they are (no floating-point operation acts on a subnormal number); the fast
+path then gives the value within `2^-22.7` units, normalized and added to `2^52` it is
+rounded at 1, and the test's sums round by `2^-52` at most; the bound used is `2^-21`
+units. There are no ties, since `(k + 1/2)^2` is not an integer. A sum of squares that may
+be a square (a square modulo 64, 63 and 11, as about one sum of two squares in 20 that is
+not a square also is) takes the exact path so that an exact result raises nothing; an
+exact one is returned with no flags, an inexact normal one with inexact and a subnormal
+one with underflow and inexact.
+
+**Exponent gap.** If `b < 2^-27 a` (the exponents differ by 28 or more), `S` exceeds `a^2`
+by less than `2^-54 a^2` and `sqrt(S)` exceeds `a` by less than `2^-55 a`, nearer than any
+midpoint: the result is `a`, with inexact. If `b` is zero the result is `a`, exact, with
+no flags.
+
+**Exceptions.** Overflow (with inexact) only when the result does not fit; underflow (with
+inexact) only for an inexact subnormal result; inexact for every other inexact result. An
+exact result raises nothing when it is subnormal or has at most 26 significant bits; a
+longer exact result may raise inexact, as `pow`'s may (the fast path's arithmetic raises it
+before the exact decision is reached, and lowering it again would read the caller's
+flags).
+
+**Special values** are those of C99 Annex F, section F.9.4.3. ECMA-262 17th edition,
+clause 21.3.2.18, gives the same values for `Math.hypot` of two arguments: an infinity
+beats a NaN, any other NaN gives NaN, and `hypot(+-0, +-0)` is `+0`. The two differ in
+nothing but the exceptions, which ECMAScript has no way to see. A NaN result is
+`0x7ff8000000000000`.
+
+**Checks.** The corpus (18,793 pairs) holds the random population, Pythagorean triples with
+exact results and with exact midpoint results (both parities of the even neighbor), their
+neighbors by one ulp, all of them scaled into the subnormal range and next to overflow,
+pairs next to midpoints built the same way, and exponent gaps on both sides of the cutoff.
+`testCorrect_rounding_roots` requires every result bit for bit through the function, the
+fast path and the exact path separately, holds the fast path to half its bound, decides
+the ties exactly, and checks the exceptions against the result; `check-planted` shows it
+failing on planted defects in each path and arm.
+
+**Cost.** On a desktop x86-64 host, GCC 14.2, glibc 2.41, `-O2 -ffp-contract=off`, one
+core pinned, the best of 300 repeats over 4,096 pairs (a machine that was not idle), ns per
+call including the loop and an indirect call, the code this replaced (within 1 ulp, 0.75 for
+a subnormal result), this, and the host's libm: legs of similar size 4.0, 5.6 and 5.3;
+spread over the exponents 1.9, 2.5 and 3.8 (most pairs cross the exponent gap); two
+subnormal legs 81, 26 and 108; legs near `1e300` 5.5, 7.5 and 6.3; Pythagorean triples 4.7,
+4.9 and 3.1. The rounding test and the exact sum's place in the branch cost about 1.5 ns;
+the integer subnormal path is three times faster than the old one.
 
 ## sqrt, the rounding functions and the exponent functions (story 4a)
 
@@ -1312,7 +1379,8 @@ result: below 2^53 the integer square root rounded to the nearest integer is
 the `double`'s bit pattern, and above it the leading 107 or 108 bits give a
 54-bit root whose last bit, with a sticky bit from the remainder and everything
 dropped, rounds it once. Nothing is approximated, so there is no accuracy bound
-to prove. The order of the values does not matter.
+to prove. The order of the values does not matter. `gmath_hypot` uses it as its
+exact path, so the two give the same bits for two values.
 
 ## Number conversion gates
 
@@ -1766,7 +1834,8 @@ no new flags. Other finite results require IX, adding UF only for an inexact
 rounded-subnormal result (tininess after rounding). Rounded overflow returns
 infinity with OF/IX in every mode. errno, mode and incoming flags survive.
 These deterministic bits do not implement directed libm numerical semantics.
-The existing double hypot and all prior functions remain unchanged.
+The double hypot in the same file was left unchanged by this work; it has
+since become correctly rounded (`hypot` above), which changed no Float result.
 
 Each finite nonzero operand is normalized in integer bits to M*2^k with
 2^23<=M<2^24. Sort a>=b and let d=ka-kb. For d>=13, the increment over a in
@@ -1891,10 +1960,11 @@ bench = bench.replace('gmath/libm', 'gmath/integer').replace('libm ns', 'integer
 flags = ['cc', '-std=c17', '-O2', '-ffp-contract=off', '-fno-math-errno',
          '-fstrict-aliasing', '-fPIC', '-fvisibility=hidden', '-DGMATH_BUILD',
          '-Iinclude', '-Ibuild/linux/release/generated', '-Isrc/elementary']
-for src, name in [('src/elementary/hypot.c', 'current'), (str(stage / 'baseline.c'), 'baseline')]:
+for src, name in [('src/elementary/hypot.c', 'current'), (str(stage / 'baseline.c'), 'baseline'),
+                  ('src/elementary/hypot_n.c', 'sum')]:
     subprocess.run(flags + ['-c', src, '-o', str(stage / (name + '.o'))], check=True)
 subprocess.run(flags + [str(stage / 'bench.c'), str(stage / 'current.o'),
-    str(stage / 'baseline.o'), '-lm', '-o', str(stage / 'bench')], check=True)
+    str(stage / 'baseline.o'), str(stage / 'sum.o'), '-lm', '-o', str(stage / 'bench')], check=True)
 PYBENCH
 taskset -c 0 build/linux/hypotf-comparison/bench 200
 ```
@@ -2215,10 +2285,10 @@ make CC=cc CXX=g++ PREFIX="$DEPENDENCY_PREFIX" build/linux/release/apps/tools/be
 taskset -c 0 build/linux/release/apps/tools/bench-exp2f 200
 ```
 
-## Real cube root
+## Real cube root: correctly rounded
 
-`gmath_cbrt` uses a seed and Newton correction derived directly from the
-binomial series and cube identity. Normalize |x|=m*2^e with 1<=m<2 entirely
+`gmath_cbrt` uses a seed and a second-order Newton correction derived directly
+from the binomial series and cube identity, and decides the rounding exactly. Normalize |x|=m*2^e with 1<=m<2 entirely
 in integer bits, including subnormals. Write e=3q+r with 0<=r<3; the normalized
 problem is a=m*2^r in [1,8). Its root is in [1,2), so final scaling by 2^q is
 exact and always normal (the smallest result is 2^-358). Restore the input sign
@@ -2241,33 +2311,47 @@ then the root/factor constants and two final products, by 16*u relative is a
 conservative allowance. Together these leave the relative seed error
 |delta|<2^-32, including all rounded operations.
 
-A compensated square y*y and product (y*y)*y recover the cube as high+low.
-The error-free product helpers' partial products neither overflow nor become
-subnormal. Taking y<3 conservatively, |square.lo|<=9*u and each cube tail is
-bounded by 27*u. The rounded square.lo*y and final tail addition lose at most
-81*u^2 in absolute terms. Since a and the high cube are close, a-high is exact
-by Sterbenz. Rounding residual=(a-high)-low contributes less than 2^-80
-absolute error: |a-y^3|<25*2^-32, so its rounding loss is at most u times that
-quantity, in addition to the much smaller tail loss.
+The result is correctly rounded: the double nearest to the cube root, ties to
+even, for every argument, the same bits on every target. Three steps decide it.
 
-Compute correction=residual/((3*y)*y), root=y+correction. The denominator
-has relative error below 3*u; the division adds at most u. The exact correction
-has magnitude below 2^-30 and the denominator exceeds 2, so the total absolute
-error in the computed correction is below 2^-78. In exact arithmetic Newton's
-remaining relative error is delta^2*(3+2*delta)/(3*(1+delta)^2), below 2^-63.
-Since the true normalized root is below 2, the pre-addition root error is below
-2^-61 after allowing both errors. In [1,2), final addition costs at most half
-an ulp; the 2^-61 reserve is less than 0.002 ulp. If that pre-rounded value crosses
-1 or 2, it remains much nearer that endpoint than half its neighboring spacing
-and rounds to the endpoint. Thus these conservative bounds remain below
-0.502 ulp. The public target remains one ulp, rather than correct rounding.
+**Exact cubes.** Writing |x| = n 2^(3(q-18)) with n = (2^52 + fraction) 2^(r+2) an
+integer below 2^57, the root is a double exactly when n = c^3. With n = 2^z o, o odd,
+that needs 3 | z and o the cube of an odd c' < 2^18. Cubing permutes the odd residues
+modulo a power of two, so the only candidate is o^(1/3) modulo 2^18: w = o^-1/3 starts
+as o^5 (right modulo 2^6, since o^16 = 1 modulo 64), two Newton steps
+w (4 - o w^3)/3 in 32-bit integers double its bits to 24, and c' = o w^2. The candidate
+is cubed and compared. An exact cube, 2^(3q) included, returns its root with no
+exception; every other argument raises inexact.
 
-All working values are normalized and far from the exponent limits, including
-split products and residuals. Signed zeros/infinities return unchanged; NaNs
-canonicalize and signaling NaNs raise invalid. Binary powers with e divisible
-by three bypass approximation and return exactly with no exceptions. Other
-exact cubes may raise inexact. errno, incoming flags and rounding mode remain
-unchanged; the numerical bound assumes round-to-nearest.
+**Fast path.** A compensated square y*y and product (y*y)*y give the residual
+rho = a - y^3 (a - high is exact by Sterbenz) within 3u^2 y^3 and u|rho|. With
+D = z - y, |D| <= 2^-32 z, rho/(3y^2) = D + D^2/y + D^3/(3y^2); t, that quotient,
+computed with one reciprocal, is within u^2 y + 5u|D|, and the root is returned as the
+pair y + d, d = t - t^2/y (the second-order Newton term), whose truncation leaves
+(5/3)D^3/y^2. In all the pair is within u^2 z + 6u|D| + 2^-95 z, below 2^-82.3 z. The pair
+is not normalized; `gmath_cr_test`'s sums d -+ e then round by up to 2^-84 z, for
+2^-81.9 z. The bound used is 2^-80 z, more than twice that. Over 200,000 random
+arguments spread over the exponents the worst error is 0.060 of the bound, and none
+was left undecided; the rate expected from the bound is about one argument in 2^27.
+
+**Exact decision.** When the test does not decide, the root lies within the bound of the
+midpoint between the lower candidate z = k 2^-52 and the double after it, and the
+result is the upper one exactly when a > (T 2^-53)^3, T = 2k + 1. T is odd and has 54
+bits, so T^3 is odd and has at least 160 significant bits, while a has 53: a and the
+cube of a midpoint are never equal, so no cube root of a double is a tie, and the
+comparison, exact in 256 bits (`remaining_mp.h`), decides every argument. The upper
+candidate can be 2, for an a next to 8; the bits' carry into the exponent gives it.
+
+Every working value is normalized and far from the exponent limits; the final scaling
+by 2^q is exact and normal. Signed zeros and infinities return unchanged; NaNs
+canonicalize and signaling NaNs raise invalid; no finite argument raises invalid,
+divide-by-zero, overflow or underflow. errno, incoming flags and rounding mode remain
+unchanged; correct rounding assumes round-to-nearest.
+
+**Special values** are those of C99 Annex F, section F.9.4.1. ECMA-262 17th edition,
+clause 21.3.2.9, gives the same values for `Math.cbrt`: every zero, infinity and NaN
+argument returned as itself. The two differ in nothing but the exceptions, which
+ECMAScript has no way to see. A NaN result is `0x7ff8000000000000`.
 
 The reference generator independently rounds MPFR600 and mpmath640 values,
 then certifies both the binary64 root and binary32 signed-error word using
@@ -2278,27 +2362,38 @@ rounding-cell certificates, and the generated header must reproduce byte for
 byte. A certificate disagreement fails generation rather than accepting an
 uncertain answer.
 
-The committed corpus has 19,075 inputs. The larger certified run is reproducible
-from the math directory:
+The committed corpus has 21,391 inputs: the random population over the exponents,
+subnormals and extremes, every exact cube c^3 2^(3q) of an odd c below 256 at several
+exponents with its two neighbors, and the arguments whose roots lie nearest a midpoint
+(found by a modular construction in the generator: a midpoint T 2^-53 whose cube is
+within a small integer of a multiple of the argument grid). `testCbrt` and
+`testCorrect_rounding_roots` require every result bit for bit, through the function and
+through the fast path and the exact decision separately; the latter holds the fast path
+to half its bound against the exact decision, requires the hardest corpus arguments to
+reach the exact decision, and checks every exact cube of a double. A fresh sample with
+another seed must match as well:
 
 ```sh
 python3 tools/oracle/oracle.py cbrt --out build/linux/cbrt-certified-soak --seed 1793071801 --count 100000
 GMATH_CBRT_CORPUS_DIR=build/linux/cbrt-certified-soak build/linux/release/apps/testCbrt --gtest_brief=1
 ```
 
-Across 116,075 inputs the measured maximum error is 0.49999902 ulp at
-`0x1.1dab007db6d06p-846`. Fixed regression cases retain that witness and an
-earlier sample's worst case. The measured regression cap is 0.51 ulp, beside
-the public one-ulp target; samples do not establish correct rounding.
+**Cost.** On a desktop x86-64 host, GCC 14.2, glibc 2.41, `-O2 -ffp-contract=off`, one
+core pinned, the best of 300 repeats over 4,096 arguments (a machine that was not idle),
+ns per call including the loop and an indirect call: the one-ulp code this replaced, this,
+and the host's libm.
 
-On the measured x86-64/GCC14.2/glibc2.41 host at `-O2 -ffp-contract=off`,
-200 alternating same-input timing pairs pinned to one core give paired median
-ratios (gmath/libm) of 0.98 for signed [1,8], 1.08 for wide exponents, 0.50
-for subnormal arguments, 0.20–0.21 for binary cube powers and 0.98 for integer
-cube neighbors. Normal scalar calls are approximately tied, with a small
-wide-range slowdown; subnormal and exact binary-cube inputs are faster on this
-host. Loop/indirect-call overhead is included. These are scalar observations,
-not an overall application speed claim. Reproduce the timing with:
+| arguments | one-ulp | correctly rounded | libm |
+| --- | --- | --- | --- |
+| [1, 8] | 8.6 | 12.4 | 8.8 |
+| spread over the exponents | 10.3 | 14.9 | 9.2 |
+| subnormal | 29.3 | 17.7 | 58.1 |
+| integer cubes `n^3`, `n <= 200` | 8.6 | 7.1 | 9.0 |
+| `2^(3q)` | 2.0 | 2.0 | 9.2 |
+
+The fast path's reciprocal and second-order term cost about four nanoseconds over the old
+correction; exact cubes are now recognized before it. Reproduce the comparison with
+libm with:
 
 ```sh
 make CC=cc CXX=g++ PREFIX="$DEPENDENCY_PREFIX" build/linux/release/apps/tools/bench-cbrt
@@ -2643,7 +2738,7 @@ absolute figures move with the clock. `gmath` over libm (the story 4 specificati
 
 | function | common ranges | worst-case range |
 |---|---|---|
-| `hypot` | 1.0 (similar magnitude), 1.05 | 1.2 (legs of independent size: the early exit is taken by chance); story 4 measured 1.15, 1.4 and 1.7 before `hypot` took the correctly rounded `gmath_sqrt` |
+| `hypot` | 1.0 (similar magnitude), 1.05 | 1.2 (legs of independent size: the early exit is taken by chance); story 4 measured 1.15, 1.4 and 1.7 before `hypot` took the correctly rounded `gmath_sqrt`. These are the figures of the one-ulp `hypot`; the correctly rounded one is timed under `hypot` above |
 
 The correctly rounded `sin`, `cos`, `tan`, `exp`, `log`, `pow` and `atan2` cost more. The same program with 100
 repeats, on the same processor but with GCC 14.2 and the host's glibc, on a machine
@@ -3256,13 +3351,17 @@ Actual validation and benchmark scope is recorded in `libm-progress.md`.
 
 ### Float cube root: initial wrapper
 
-The initial `gmath_cbrtf` path reuses the existing own-project Double cube-root
-kernel and narrows once to Float. The seed-admission section below supersedes
+The initial `gmath_cbrtf` path reuses the own-project Double cube-root kernel
+and narrows once to Float. That kernel is now `fc_double` in `float_cbrt.c`,
+operation for operation the one `gmath_cbrt` had before it was correctly rounded
+(below 0.502 Double ULP under nearest); the Float function keeps it, and so keeps
+its bits, which were compared over every binary32 input in nearest and over every
+seventh in the three directed modes, results and flags. The seed-admission section below supersedes
 its normal-input dispatch while preserving these contracts. Raw binary32 zero/infinity/NaN dispatch occurs before
 widening, so signaling payloads are inspected without an accidental conversion.
 Signed zeros/infinities preserve their bits; all NaNs become canonical positive
-quiet NaN, invalid only for signaling inputs. The old Double source and tables
-remain byte-identical. No other libm implementation source was consulted.
+quiet NaN, invalid only for signaling inputs. The Double tables remain
+byte-identical. No other libm implementation source was consulted.
 
 For nonzero finite binary32 input, the real root lies strictly between
 `2^-50` and `2^43` in magnitude. Widening is exact, every intermediate in the
@@ -3271,8 +3370,8 @@ and finite. Thus the wrapper adds no invalid, divide-by-zero, underflow or
 overflow on finite input. Binary powers with exponent divisible by three enter
 the Double kernel's exact raw-power path and narrow exactly in every mode.
 Every other finite nonzero input explicitly forces IX using a discarded volatile
-normal Double addition. This includes exact cubes such as 27 and 125; the old
-Double contract already permits IX for those inputs. The Float policy makes it
+normal Double addition. This includes exact cubes such as 27 and 125, for
+which the old Double contract permitted IX. The Float policy makes it
 required, rather than promising exceptionless results for every exact cube.
 The addition does not change errno, rounding mode or incoming flags.
 
@@ -3318,9 +3417,9 @@ Numerical/benchmark evidence and pending platform/tool coverage are recorded in
 
 ### Float cube-root seed admission
 
-The Float path now attempts the identical cubic midpoint seed from the existing
-Double kernel, then uses that kernel as a fallback. The Double implementation,
-its table and shared arithmetic helpers are unchanged. This is a performance
+The Float path now attempts the identical cubic midpoint seed from its Double
+kernel, then uses that kernel as a fallback. That kernel, the table and the
+shared arithmetic helpers are unchanged. This is a performance
 change: public accuracy, special values, exact-power exceptions and caller-state
 contracts remain those in the preceding section.
 

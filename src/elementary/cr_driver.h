@@ -50,7 +50,8 @@
  * |v - (h + l)| + 2^-100 |h| <= e.  If both ends of [h + l - e, h + l + e]
  * round to one double, that is the rounding of v: rounding is monotone, and the
  * 2^-100 |h| of slack covers the rounding of l - e and of l + e, which is at
- * most 2^-53 (|l| + e).  Returns 1 and stores the double, or returns 0.
+ * most 2^-53 (|l| + e).  Returns 1 and stores the double; or returns 0 and stores the
+ * rounding of the lower end, from which gmath_cbrt decides.
  *
  * It raises inexact whatever it returns, for e > 0: the four operations cannot
  * all be exact, since low and high would then differ by 2 e, which is neither 0

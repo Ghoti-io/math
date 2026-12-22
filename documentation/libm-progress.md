@@ -417,8 +417,8 @@ validation limits and complete timing envelopes are retained in
   participate in signaling-NaN dispatch; caller state is preserved. NULL
   omits the quotient output as a project extension. Consumers remain unmigrated.
 
-- Binary32 cube root: `gmath_cbrtf`, using a guarded cubic seed and unchanged
-  Double fallback with
+- Binary32 cube root: `gmath_cbrtf`, using a guarded cubic seed and a
+  Double fallback of its own (the prior `gmath_cbrt` kernel, unchanged) with
   raw Float special dispatch and nearest one-Float-ULP accuracy. Exact binary
   powers whose exponents are divisible by three are exceptionless; other
   finite nonzero inputs require IX, including other exact cubes. Caller state
@@ -567,6 +567,9 @@ validation limits and complete timing envelopes are retained in
   0.49999902 ulp. Ordinary calls are approximately tied with host libm, wide
   exponents slightly slower, subnormal arguments about twice as fast and exact
   binary cube powers about five times as fast on the measured host.
+  Superseded: `gmath_cbrt` and `gmath_hypot` are now correctly rounded, every
+  argument decided (documentation/design.md); this entry records the
+  one-ulp version.
 
 - Binary32 basic operations: `gmath_sqrtf`, `gmath_floorf`, `gmath_ceilf`,
   `gmath_truncf`, `gmath_roundf`, `gmath_rintf`, `gmath_fabsf`,

@@ -29,7 +29,8 @@ def main():
       ('upper','residue<UINT64_C(0x0f800000)','residue<UINT64_C(0x0f900000)','asymmetric rounding-cell'),
       ('midpoint-mask','bits&UINT64_C(0x0fffffff)','bits&UINT64_C(0x1fffffff)','half-Float-cell residue mask'),
       ('range','bits<UINT64_C(0x4000000000000000)','bits<UINT64_C(0x4010000000000000)','normalized seed range guard'),
-      ('seed-expression','gmath_cbrt_seed[j][1]','gmath_cbrt_seed[j][0]','Float source operation model')]
+      ('seed-expression','gmath_cbrt_seed[j][1]','gmath_cbrt_seed[j][0]','Float source operation model'),
+      ('old-kernel','double root=y+residual/((3.0*y)*y);','double root=y+residual/((3.0*y)*y)*1.0;','Float source operation model changed: fc_double')]
     with tempfile.TemporaryDirectory(prefix='gmath-cbrtf-budget-') as d:
         root=Path(d)
         for name,old,new,diagnostic in faults:
@@ -40,7 +41,7 @@ def main():
         if not m: raise RuntimeError('performance mask anchor')
         changed=source[:m.start(1)]+f'{int(m[1],16)^1:016x}'+source[m.end(1):]
         file=root/'mask.c';file.write_text(changed);run(['--source',str(file)],'exact-cube performance mask differs')
-        for option,name,diagnostic in [('--double-source','cbrt.c','old double source model'),('--helpers','elem_common.h','old helpers source model')]:
+        for option,name,diagnostic in [('--helpers','elem_common.h','old helpers source model')]:
             file=root/name;file.write_text(Path('src/elementary',name).read_text()+'\n');run([option,str(file)],diagnostic)
         table=Path('src/elementary/cbrt_table.h').read_text();m=re.search(r'0x[0-9a-f.]+p[+-][0-9]+',table)
         word=struct.unpack('>Q',struct.pack('>d',float.fromhex(m[0])))[0]

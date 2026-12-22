@@ -85,7 +85,7 @@ from pathlib import Path
 
 SRC = Path("src/elementary")
 CORPUS = Path("tests/corpus")
-SOURCES = ("elem_common.h", "hypot_table.h", "sqrt_impl.h", "sqrt.c", "round.c", "scale.c", "hypot.c")
+SOURCES = ("elem_common.h", "hypot_table.h", "sqrt_impl.h", "sqrt.c", "round.c", "scale.c", "hypot.c", "cr_driver.h", "remaining_mp.h")
 # The objects built from the staged copy; the Makefile's own objects stand in for the others.
 STAGED_OBJECTS = ("sqrt", "round", "scale", "hypot")
 OTHER_OBJECTS = tuple(source.stem for source in sorted(SRC.glob("*.c"))

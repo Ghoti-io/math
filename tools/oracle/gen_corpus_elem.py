@@ -66,7 +66,12 @@ The inputs, by function (see the functions below for the details):
   hypot   the specials crossed with the specials; Pythagorean triples scaled
           by powers of two and by small integers; both legs near DBL_MAX, near
           DBL_MIN and subnormal; the ratio thresholds; near equal legs; the
-          doubles whose hypot is near the overflow threshold
+          doubles whose hypot is near the overflow threshold; and, for the correct
+          rounding (hypot_rounding_inputs), exact results and exact midpoints from
+          Pythagorean triples with their neighbors, in every range, the exact
+          overflow threshold, pairs as close to a midpoint as there are, subnormal
+          results near a half unit, and the exponent gap where the larger leg is
+          the result
 """
 
 import argparse
@@ -1179,7 +1184,126 @@ def hypot_inputs(rng, size):
         add(a * 2.0 ** rng.choice((-1000, 1000, 500, -500, 300, -300)), a * uni(rng, 0.1, 1.0) * 2.0 ** rng.choice((-1000, 1000, 500, -500, 300, -300)))
     for w in WITNESSES["hypot"]:
         add(double_of(w[0]), double_of(w[1]))
+    hypot_rounding_inputs(rng, size, add)
     return I.items
+
+
+def hypot_scaled(add, a, b, k, neighbors=True):
+    """The legs a 2^k, b 2^k (integers), when both are doubles exactly, in both orders and
+    signs, and with each leg moved by one ulp each way."""
+    try:
+        x = float(Fraction(a) * Fraction(2) ** k)
+        y = float(Fraction(b) * Fraction(2) ** k)
+    except OverflowError:
+        return
+    if Fraction(x) != Fraction(a) * Fraction(2) ** k or Fraction(y) != Fraction(b) * Fraction(2) ** k:
+        return
+    add(x, y)
+    add(-y, x)
+    if neighbors:
+        for d in (math.nextafter(x, 0.0), math.nextafter(x, INF)):
+            add(d, y)
+        for d in (math.nextafter(y, 0.0), math.nextafter(y, INF)):
+            add(x, d)
+
+
+def hypot_legs_of(c):
+    """The pairs of legs, both doubles, of the triples with hypotenuse c: c / p times a
+    primitive triple of hypotenuse p, for each divisor p of c below 2^28."""
+    factors, n, f = [], c, 2
+    while f * f <= n and f < 1 << 20:
+        while n % f == 0:
+            factors.append(f)
+            n //= f
+        f += 1
+    if n > 1:
+        factors.append(n)
+    divisors = {1}
+    for f in factors:
+        divisors |= {d * f for d in divisors}
+    legs = []
+    for p in sorted(d for d in divisors if 1 < d < 1 << 28):
+        for m in range(1, math.isqrt(p) + 1):
+            n = math.isqrt(p - m * m)
+            if 0 < n < m and m * m + n * n == p and (m - n) % 2 and math.gcd(m, n) == 1:
+                a, b = c // p * (m * m - n * n), c // p * 2 * m * n
+                if Fraction(float(a)) == a and Fraction(float(b)) == b:
+                    legs.append((a, b))
+    return legs
+
+
+def hypot_rounding_inputs(rng, size, add):
+    """The pairs the correct rounding of hypot turns on.
+
+    Exact results: Pythagorean triples (m^2 - n^2, 2mn, m^2 + n^2) times an odd d, with
+    the hypotenuse below 2^53, scaled to every range, the subnormal one included.
+
+    Exact midpoints: the same with the hypotenuse c odd in [2^53, 2^54), so that the value
+    is the midpoint of two doubles and the even one wins.  A primitive hypotenuse is 1
+    modulo 4, so d of 1 and of 3 modulo 4 gives both parities of the even neighbor.  The
+    largest midpoint below 2^1024, (2^54 - 1) 2^970, is a hypotenuse (73 divides it), and
+    so is DBL_MAX (6361 divides 2^53 - 1): the exact overflow threshold and the exact
+    largest result, with every pair of legs that are doubles (hypot_legs_of).
+
+    Near midpoints: c odd in [2^53, 2^54), the long leg b = c - j and the short leg
+    a = isqrt(c^2 - b^2) or one more, so that a^2 + b^2 - c^2 is below 2a + 1 and the
+    value is within (2a + 1) / (2c) of a half unit of c: the closer the smaller j.  In
+    units of 2^-1074 as well, with c below 2^53 and even legs, where the result is
+    subnormal and no pair is a midpoint.
+
+    Gaps: the exponent difference 28 at which hypot(a, b) is taken as a, and both sides
+    of it, for ordinary, subnormal and huge legs.
+    """
+    def triple(lo, hi):
+        """An odd d and m > n of opposite parity, with lo <= d (m^2 + n^2) < hi."""
+        while True:
+            d = rng.randrange(1, 64, 2) if rng.getrandbits(1) else 1
+            c = rng.randrange(max(lo // d, 5), hi // d)
+            m = rng.randrange(2, math.isqrt(c) + 1)
+            n = math.isqrt(max(c - m * m, 0))
+            if n == 0 or n >= m or (m - n) % 2 == 0:
+                continue
+            a, b, h = d * (m * m - n * n), d * 2 * m * n, d * (m * m + n * n)
+            if lo <= h < hi and math.gcd(m, n) == 1:
+                return a, b, h
+    for _ in range(size["hypot_triple"]):
+        a, b, h = triple(5, 1 << 53)
+        k = rng.choice((rng.randrange(-1074, -1000), rng.randrange(-1100, 1024 - h.bit_length()),
+                        rng.randrange(-1074 - 1, -1022 - h.bit_length() + 1), rng.randrange(1024 - h.bit_length() - 3, 1024 - h.bit_length() + 1)))
+        hypot_scaled(add, a, b, k)
+    for _ in range(size["hypot_mid"]):
+        a, b, h = triple(1 << 53, 1 << 54)
+        k = rng.choice((rng.randrange(-1074, 1024 - 54), rng.randrange(-1074, -1074 + 60), rng.randrange(1024 - 60, 1024 - 53)))
+        hypot_scaled(add, a, b, k)
+    for c in ((1 << 54) - 1, (1 << 53) - 1):
+        for a, b in hypot_legs_of(c):
+            for k in (1024 - c.bit_length(), 0, -1074):
+                hypot_scaled(add, a, b, k)
+    for _ in range(size["hypot_near_mid"]):
+        subnormal = rng.randrange(4) == 0
+        c = rng.randrange(1 << 40, 1 << 53, 2) + 1 if subnormal else rng.randrange(1 << 53, 1 << 54, 2) + 1
+        j = rng.randrange(1, 1 << rng.randrange(1, 30), 2)
+        b = c - j
+        if subnormal:
+            b -= b & 1
+        s = c * c - b * b
+        if s <= 0:
+            continue
+        r = math.isqrt(s)
+        for a in (r, r + 1) if not subnormal else (r - (r & 1), r - (r & 1) + 2):
+            if subnormal:
+                hypot_scaled(add, a, b, -1075, neighbors=False)
+            else:
+                hypot_scaled(add, a, b, rng.randrange(-1074, 1024 - 54), neighbors=False)
+    for _ in range(size["hypot_gap"]):
+        a = rng.choice((lu(rng, 2.0 ** -1000, 2.0 ** 1000), lu(rng, DBL_MIN, 2.0 ** -1000),
+                        lu(rng, 2.0 ** 1000, DBL_MAX), lu(rng, 2.0 ** -1060, DBL_MIN)))
+        ab = bits_of(a)
+        for gap in ((27 << 52), (28 << 52) - 1, (28 << 52), (28 << 52) + 1, (29 << 52),
+                    (28 << 52) - rng.randrange(1, 1 << 52), (28 << 52) + rng.randrange(1, 1 << 52)):
+            if ab > gap:
+                add(a, double_of(ab - gap))
+                add(-double_of(ab - gap), a)
 
 
 COMMITTED = dict(exp_half=60, exp_n=300, exp_uniform=1500, exp_small=600, exp_unit=300, exp_sub=500, exp_over=300,
@@ -1189,7 +1313,8 @@ COMMITTED = dict(exp_half=60, exp_n=300, exp_uniform=1500, exp_small=600, exp_un
                  pow_last=60, pow_subnormal=500, pow_large=800,
                  atan2_quad=1500, atan2_ang=1500, atan2_ratio=1000, atan2_sub=300, atan2_axis=500, atan2_diag=150,
                  atan2_direct=500, atan2_x1=150, atan2_round=400,
-                 hypot_ang=1500, hypot_ratio=700, hypot_spread=1200, hypot_exp=500, hypot_near=500, hypot_scaled=400)
+                 hypot_ang=1500, hypot_ratio=700, hypot_spread=1200, hypot_exp=500, hypot_near=500, hypot_scaled=400,
+                 hypot_triple=500, hypot_mid=500, hypot_near_mid=800, hypot_gap=150)
 FRESH = dict(exp_half=8, exp_n=40, exp_uniform=500, exp_small=200, exp_unit=100, exp_sub=150, exp_over=100,
              log_ulps=40, log_near1=250, log_uniform=250, log_wide=500, log_sub=150, log_mid=200,
              pow_neg=120, pow_near1=60, pow_edge=250, pow_typ=900, pow_wide=350, pow_half=150, pow_small_y=100,
@@ -1197,7 +1322,8 @@ FRESH = dict(exp_half=8, exp_n=40, exp_uniform=500, exp_small=200, exp_unit=100,
              pow_last=20, pow_subnormal=200, pow_large=300,
              atan2_quad=500, atan2_ang=500, atan2_ratio=350, atan2_sub=100, atan2_axis=150, atan2_diag=40,
              atan2_direct=200, atan2_x1=50, atan2_round=130,
-             hypot_ang=500, hypot_ratio=250, hypot_spread=400, hypot_exp=150, hypot_near=150, hypot_scaled=120)
+             hypot_ang=500, hypot_ratio=250, hypot_spread=400, hypot_exp=150, hypot_near=150, hypot_scaled=120,
+             hypot_triple=150, hypot_mid=150, hypot_near_mid=250, hypot_gap=50)
 
 
 def main():

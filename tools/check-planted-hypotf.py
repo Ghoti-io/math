@@ -214,6 +214,9 @@ def main():
         raise RuntimeError('missing required environment setting %s' % error) from error
     original = (SOURCE / 'hypot.c').read_text()
     run_env = dict(env, LD_LIBRARY_PATH=ld_path)
+    # gmath_hypot's exact path is gmath_hypot_result: the build's own hypot_n object.
+    global HYPOT_N
+    HYPOT_N = Path(test_object).parent.parent / 'elementary' / 'hypot_n.o'
 
     def build_run(name, replacement=None, diagnostic=None, test_filter='Hypotf.*', portable=False):
         stage = work / name
@@ -226,7 +229,7 @@ def main():
                                    (name, text.count(old)))
             text = text.replace(old, new, 1)
         (stage / 'hypot.c').write_text('#include <errno.h>\n#include <fenv.h>\n' + text)
-        for header in ('elem_common.h', 'hypot_table.h', 'sqrt_impl.h'):
+        for header in ('elem_common.h', 'hypot_table.h', 'sqrt_impl.h', 'cr_driver.h', 'remaining_mp.h'):
             shutil.copyfile(SOURCE / header, stage / header)
         compile_log = stage / 'compile.log'
         rc = command(cc + cflags + (['-DGMATH_SQRT_PORTABLE'] if portable else []) + ['-I', str(stage), '-c', str(stage / 'hypot.c'),
@@ -235,7 +238,7 @@ def main():
             raise RuntimeError('%s: compile failed:\n%s' % (name, output_tail(compile_log)))
         link_log = stage / 'link.log'
         binary = stage / 'testHypotf'
-        rc = command(cxx + ['-o', str(binary), test_object, str(stage / 'hypot.o')] +
+        rc = command(cxx + ['-o', str(binary), test_object, str(stage / 'hypot.o'), str(HYPOT_N)] +
                      ldflags, link_log)
         if rc != 0:
             raise RuntimeError('%s: link failed:\n%s' % (name, output_tail(link_log)))
@@ -293,7 +296,7 @@ def main():
     binary = typo / 'testHypotf'
     log = typo / 'link.log'
     rc = command(cxx + ['-o', str(binary), str(typo / 'test_hypotf.o'),
-                       str(work / 'control' / 'hypot.o')] + ldflags, log)
+                       str(work / 'control' / 'hypot.o'), str(HYPOT_N)] + ldflags, log)
     if rc != 0: raise RuntimeError('loader typo link failed:\n' + output_tail(log))
     try:
         verify_corpus_selection(binary, run_env, override, committed_count,
@@ -469,7 +472,7 @@ def main():
     raw_stage.mkdir(parents=True, exist_ok=True)
     raw_probe = raw_stage / 'probe-hypotf-special'
     log = raw_stage / 'build.log'
-    rc = command(cc + cflags + ['tools/probe-hypotf-special.c', str(work / 'control' / 'hypot.o'),
+    rc = command(cc + cflags + ['tools/probe-hypotf-special.c', str(work / 'control' / 'hypot.o'), str(HYPOT_N),
                                '-o', str(raw_probe)] + ldflags, log)
     if rc != 0: raise RuntimeError('raw probe build failed:\n' + output_tail(log))
     actual = raw_stage / 'actual'

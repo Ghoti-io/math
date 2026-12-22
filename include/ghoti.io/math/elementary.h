@@ -24,8 +24,7 @@
  * Elementary functions on `double` that give the same bits on every target.
  *
  * Each function uses IEEE 754 addition, subtraction, multiplication and
- * division in a fixed order, integer arithmetic and, in `gmath_hypot`, this
- * library's own correctly rounded square root (basic.h).  It never calls the
+ * division in a fixed order and integer arithmetic.  It never calls the
  * C library's `<math.h>` (`make check-libm` refuses every libm symbol), never
  * contracts operations into a fused multiply-add, and never computes in
  * extended precision, so
@@ -230,15 +229,21 @@ GMATH_API long double gmath_exp2l(long double x);
 GMATH_API float gmath_exp2f(float x);
 
 /**
- * @brief Real cube root of @p x, within 1 ulp under round-to-nearest.
+ * @brief Real cube root of @p x, correctly rounded.
+ *
+ * The result is the double nearest to the exact cube root, ties to even, for
+ * every @p x: the same bits on every target.  It is computed in double with a
+ * proven error bound and, for the arguments that bound cannot decide (about one
+ * in 2^27), decided exactly in integer arithmetic; no cube root of a double lies
+ * exactly between two doubles, so every argument is decided.  Assumes the
+ * default IEEE round-to-nearest environment.
  *
  * The function is odd. Signed zeros and infinities preserve their bits without
  * exceptions. NaNs are canonicalized; signaling NaNs raise invalid. Every
  * finite nonzero input gives a normal finite result without invalid,
- * divide-by-zero, overflow or underflow. Binary powers whose exponent is a
- * multiple of three return exactly without exceptions; other exact cubes may
- * raise inexact. errno, incoming exceptions and the rounding mode are preserved.
- * Numerical accuracy assumes the default IEEE round-to-nearest environment.
+ * divide-by-zero, overflow or underflow. Exact cubes (27, 0.125, 2^-1071)
+ * return exactly without exceptions; every other finite nonzero argument
+ * raises inexact. errno, incoming exceptions and the rounding mode are preserved.
  *
  * @param x The argument, of either sign.
  * @return The real cube root.
@@ -262,7 +267,8 @@ GMATH_API long double gmath_cbrtl(long double x);
  * require inexact only, including other exact cubes such as 27 and 125.
  * errno, rounding mode and incoming flags are preserved. General correct
  * rounding, directed numerical accuracy and libm errno semantics are not
- * promised. The existing Double cube-root kernel remains unchanged.
+ * promised. Its Double kernel is its own: the Double cube root ::gmath_cbrt had
+ * before it was correctly rounded, so the Float results did not change with it.
  * @param x The Float argument, of either sign.
  * @return The real cube root as a Float.
  */
@@ -717,15 +723,25 @@ GMATH_API float gmath_atan2f(float y, float x);
 GMATH_API float gmath_atanf(float x);
 
 /**
- * @brief sqrt(@p x * @p x + @p y * @p y), without spurious overflow or underflow.
+ * @brief sqrt(@p x * @p x + @p y * @p y), correctly rounded, without spurious
+ * overflow or underflow.
  *
- * Within 1 ulp of the true value: measured at most 0.5000 ulp over the corpus and
- * 0.75 for a subnormal result, which is rounded twice.  The result is
- * infinite if either argument is infinite, even if the other is a NaN; it is
- * otherwise NaN if either is a NaN; and `gmath_hypot(+-0, +-0)` is `+0`.
- * Overflow is raised only when the result does not fit.  The square root is
- * ::gmath_sqrt (the instruction where the target's rounds correctly, the portable
- * method elsewhere; the same bits), not libm's.
+ * The result is the double nearest to the exact value, ties to even, for every
+ * pair, the subnormal results included (rounded once): the same bits on every
+ * target, and the bits of ::gmath_hypot_n of the two.  It is computed in double
+ * with a proven error bound and, for the pairs that bound cannot decide (about
+ * one in 2^20, and every pair whose result lies exactly between two doubles),
+ * exactly in integer arithmetic.  Assumes the default IEEE round-to-nearest
+ * environment.
+ *
+ * The result is infinite if either argument is infinite, even if the other is a
+ * NaN; it is otherwise NaN if either is a NaN; and `gmath_hypot(+-0, +-0)` is
+ * `+0`.  When one leg is zero the other's magnitude is returned with no flags.
+ * Overflow (with inexact) is raised only when the result does not fit, and
+ * underflow (with inexact) only when it is subnormal and inexact.  Every other
+ * inexact result raises inexact; an exact result whose significand has at most
+ * 26 bits, or that is subnormal, raises nothing, and another exact result may
+ * raise inexact.
  *
  * @param x One leg.
  * @param y The other leg.

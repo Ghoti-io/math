@@ -41,11 +41,11 @@ namespace {
 // moves no result of the corpus by more than a rounding and is caught by the
 // committed hash and the table tests instead; see tools/check-planted-elem.py.)
 //
-// exp, log and pow are correctly rounded (0.5 ulp; testCorrect_rounding holds them to it bit for bit).
-// The others are table-driven with a correction in double, so they are not always the correctly
-// rounded result.  Measured, in ulp of the exact value (story 4, 2026-10-18; the largest error of
-// results of normal size, and on the next line that of results in the subnormal range, which are
-// rounded twice (once to 53 bits and once by the scaling):
+// All five are correctly rounded (0.5 ulp): testCorrect_rounding holds exp, log and pow to it bit
+// for bit, testCorrect_rounding_inverse atan2 and testCorrect_rounding_roots hypot.  Measured, in
+// ulp of the exact value, before atan2 and hypot were (story 4, 2026-10-18; the largest error of
+// results of normal size, and on the next line that of results in the subnormal range, which were
+// then rounded twice, once to 53 bits and once by the scaling):
 //
 //                                   atan2    exp      log      pow      hypot
 //   committed corpus                0.5000   0.5000   0.5000   0.5000   0.5000
@@ -59,8 +59,8 @@ namespace {
 //
 // kTight is held on the committed corpus, 0.01 above its measured worst case; a sample drawn today may
 // hold a new worst case a little above the old ones, so it is held to tight_fresh, 0.01 above the worst
-// of all the samples.  The subnormal results are held to 0.76, the 0.75 that two roundings allow; the
-// others round once there.  All of these are far below the contract.
+// of all the samples.  Every bound is now 0.5: each function rounds once, subnormal results included.
+// All of these are far below the contract.
 constexpr double kContract = 1.0;
 
 // tight, tight_fresh, sub: see the table above.
@@ -68,7 +68,7 @@ constexpr double kContract = 1.0;
 #define BOUNDS_EXP {0.5, 0.5, 0.5}
 #define BOUNDS_LOG {0.5, 0.5, 0.5}
 #define BOUNDS_POW {0.5, 0.5, 0.5}
-#define BOUNDS_HYPOT {0.505, 0.505, 0.76}
+#define BOUNDS_HYPOT {0.5, 0.5, 0.5}
 
 struct Bounds {
   double tight;        // the committed corpus, results of normal size
@@ -889,6 +889,36 @@ TEST(Elementary, HypotSpecialValues) {
     volatile double y = gmath_hypot(kInf, kNaN);
     (void)y;
     EXPECT_FALSE(f.Raised(FE_INVALID));
+  }
+  // Correctly rounded, the exceptions are those of the result: an exact one raises
+  // nothing, a larger leg returned across the exponent gap is inexact, and an
+  // inexact subnormal result underflows.
+  {
+    Flags f;
+    EXPECT_BITS(gmath_hypot(3.0, 4.0), 5.0);
+    EXPECT_BITS(gmath_hypot(kDenorm * 3, kDenorm * 4), kDenorm * 5);
+    EXPECT_BITS(gmath_hypot(0x1p-1030 * 20, 0x1p-1030 * 21), 0x1p-1030 * 29);
+    EXPECT_FALSE(f.Raised(FE_INEXACT));
+    EXPECT_FALSE(f.Raised(FE_UNDERFLOW));
+  }
+  {
+    Flags f;
+    EXPECT_BITS(gmath_hypot(1.0, 0x1p-28), 1.0);
+    EXPECT_TRUE(f.Raised(FE_INEXACT));
+    EXPECT_FALSE(f.Raised(FE_UNDERFLOW));
+  }
+  {
+    Flags f;
+    EXPECT_BITS(gmath_hypot(kDenorm, kDenorm), kDenorm);
+    EXPECT_TRUE(f.Raised(FE_INEXACT));
+    EXPECT_TRUE(f.Raised(FE_UNDERFLOW));
+  }
+  {
+    Flags f;
+    EXPECT_BITS(gmath_hypot(1.0, 1.0), 1.4142135623730951);
+    EXPECT_TRUE(f.Raised(FE_INEXACT));
+    EXPECT_FALSE(f.Raised(FE_UNDERFLOW));
+    EXPECT_FALSE(f.Raised(FE_OVERFLOW));
   }
 }
 
