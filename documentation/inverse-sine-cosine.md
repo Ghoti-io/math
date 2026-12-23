@@ -95,7 +95,8 @@ defect object and binary is removed after the gate; diagnostic logs remain.
 Standalone `corpus-hash` includes all four supplemental hashes; the original
 87 hashes and legacy aggregate remain unchanged. The hash client introduces
 no fenv/libm link dependency. Use `make prepare-corpora` before building/running
-standalone cross probes, as documented in the README.
+standalone cross probes, as documented in
+[testing.md](testing.md).
 
 The figures from here on were measured with the first implementation, before the double
 functions were correctly rounded and the hard cases were added to the population.
