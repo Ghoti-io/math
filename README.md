@@ -189,14 +189,12 @@ real-number functions of C99 in all three types, but not complex numbers or the
 
 ## Working on Math
 
-The build looks for [CUtil](https://github.com/Ghoti-io/cutil), which the suite
-installs for you. The tests also need
+Math needs no other library. The tests need
 [GoogleTest](https://github.com/google/googletest) and Python 3.
 
-From the directory that holds `suite/` and `libs/`, after a local install:
+From the directory that holds `suite/` and `libs/`:
 
 ```bash
-export PKG_CONFIG_PATH="$PWD/.local/share/pkgconfig"
 make -C libs/math test PREFIX="$PWD/.local"
 ```
 

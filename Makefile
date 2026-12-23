@@ -24,17 +24,18 @@
 SUITE := ghoti.io
 PROJECT := math
 
-# The libraries this one depends on, by the end of the milestone: the fourth
-# field of its line in suite/libraries.txt, without the optional ones.
-# Each is found by pkg-config and is a hard error when it is not.
-DEPS := cutil
+# The libraries this one depends on: the fourth field of its line in
+# suite/libraries.txt. There are none. One named here is found by pkg-config
+# and is a hard error when it is not.
+DEPS :=
 
 # The libraries whose headers this one may include and whose shared objects it
 # may link (check-edges), as a regular expression alternation. Itself is always
 # allowed. It is wider than DEPS where a dependency's own public headers
 # include a further library (AD-2: transitive reach is not a manifest edge, but
 # it is not a violation to include what a dependency's header already pulls in).
-EDGES_ALLOWED := cutil
+# No other library is allowed here; the gates want a name, so it is this one's.
+EDGES_ALLOWED := $(PROJECT)
 
 # no, for every library: nothing is exempt from check-libm (AD-22, amended
 # 2026-10-18: math supplies sqrt, floor and the rest itself, so its own objects
@@ -250,7 +251,7 @@ ifeq ($(filter-out $(DEPLESS_GOALS),$(or $(MAKECMDGOALS),all)),)
 SKIP_DEP_CHECK := 1
 endif
 
-# The names carry $(BRANCH). ghoti.io-cutil never matches the installed file.
+# The names carry $(BRANCH), as the installed files do.
 DEP_PCS := $(foreach d,$(DEPS),ghoti.io-$(d)$(BRANCH))
 $(foreach pc,$(DEP_PCS),$(if $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --exists $(pc) 2>/dev/null && echo yes),,$(if $(SKIP_DEP_CHECK),,$(error $(pc) was not found by pkg-config. Build and install it into a prefix (install.sh in the suite repository, github.com/Ghoti-io/suite, builds every library in order) and pass the same PREFIX here - or point PKG_CONFIG_PATH at the directory holding its .pc file. There is deliberately no sibling-checkout fallback.))))
 DEP_CFLAGS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --cflags $(DEP_PCS) 2>/dev/null)

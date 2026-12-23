@@ -198,14 +198,14 @@ expected native32-long and optional unavailable-instrument skips remain explicit
 
 The probe is a GNU/Linux host-comparison utility, not a default test gate.
 It uses glibc signgam and assumes the project's supported Float/Double layouts.
-Set PREFIX to an existing private dependency installation, then run in math:
+Run in math:
 
 ```sh
-make -j1 BUILD=libm-compat-audit PREFIX="$PREFIX" build/linux/libm-compat-audit/apps/libghoti.io-math-0.a
+make -j1 BUILD=libm-compat-audit build/linux/libm-compat-audit/apps/libghoti.io-math-0.a
 cc -std=c17 -O0 -Wall -Wextra -Werror -fno-builtin -frounding-math -ffp-contract=off \
   -Iinclude -Ibuild/linux/libm-compat-audit/generated tools/audit-libm-compat.c \
   build/linux/libm-compat-audit/apps/libghoti.io-math-0.a \
-  -L"$PREFIX/lib/ghoti.io" -Wl,-rpath,"$PREFIX/lib/ghoti.io" -lghoti.io-cutil-0 -lm \
+  -lm \
   -o build/linux/libm-compat-audit/probe
 build/linux/libm-compat-audit/probe > build/linux/libm-compat-audit/results.csv
 python3 tools/audit-libm-compat.py build/linux/libm-compat-audit/results.csv
